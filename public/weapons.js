@@ -304,6 +304,8 @@
   };
   // 一樣東西多少錢、用它擊殺拿多少獎金
   const priceOf = (id) => ECON.price[id] ?? null;
+  // 懸賞：連殺 3 次以上（中間沒死）的人被殺掉，殺他的人多拿 (連殺 - 2) × $200，最多 $1,000
+  const bountyOf = (streak) => streak >= 3 ? Math.min(1000, (streak - 2) * 200) : 0;
   function rewardOf(id) {
     const w = WEAPONS[id];
     if (w?.melee) return ECON.reward.melee;
@@ -411,7 +413,7 @@
   // 護甲穿透：pen = 打在有甲的身體上，有多少比例直接扣血（其餘由護甲吸收、扣護甲）；沒寫的是 0.5
   const penOf = (w) => (w && w.pen) ?? ECON.absorb;
 
-  const W = { recoilStep, recoilBack, recoilRestMs, spreadOffset, penOf, SPRAY, WEAPONS, PAIR, sideOk, forSide, basePistol, kitForSide, CHOICES, SLOT_OF, DEFAULT_LOADOUT, HAND_SLOTS, BOMB_SLOTS, slotsFor, isBombMode, ECON, SHOP, priceOf, rewardOf, cleanInv, LIST, clean, falloff, reloadTime, shellsLoaded, coneDirs };
+  const W = { recoilStep, recoilBack, recoilRestMs, spreadOffset, penOf, SPRAY, WEAPONS, PAIR, sideOk, forSide, basePistol, kitForSide, CHOICES, SLOT_OF, DEFAULT_LOADOUT, HAND_SLOTS, BOMB_SLOTS, slotsFor, isBombMode, ECON, SHOP, priceOf, rewardOf, bountyOf, cleanInv, LIST, clean, falloff, reloadTime, shellsLoaded, coneDirs };
   if (typeof module !== 'undefined' && module.exports) module.exports = W;
   else root.GAME_WEAPONS = W;
 })(typeof self !== 'undefined' ? self : this);

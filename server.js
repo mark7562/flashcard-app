@@ -559,7 +559,7 @@ function isAtk(p) { return !!p.room && p.team === p.room.attackTeam; }
 function compReset(p) {
   p.money = ECON.start;
   p.loadout = WPN.cleanInv({ secondary: WPN.basePistol(isAtk(p)) }, p.meleePick || p.kitPick?.melee || p.loadout?.melee);
-  p.armor = null; p.dkit = false;
+  p.armor = null; p.dkit = false; p.cstreak = 0;
 }
 function compInit(r) {
   r.econ = { loss: [0, 0] };
@@ -621,7 +621,7 @@ function compRoundEnd(r, winner, reason) {
       if (loser === r.attackTeam && planted) addMoney(p, ECON.plantTeam, '有埋包');
     }
   }
-  r.econ.loss[winner] = 0; // 一贏就歸零
+  r.econ.loss[winner] = Math.max(0, r.econ.loss[winner] - 1); // 贏一回合只降一級（不會一贏就歸零，互有輸贏時輸的那隊不會一下子沒錢）
   r.econ.loss[loser] = Math.min(ECON.loss.length - 1, r.econ.loss[loser] + 1);
   r.reqs.clear();
 }
@@ -657,6 +657,7 @@ function freeSpot(r, x, y, z) {
 }
 // 死掉：刀和護甲以外的東西全部掉在屍體旁邊（圍成一圈，不會疊在同一點）
 function compDeath(r, p) {
+  p.prevStreak = p.cstreak || 0; p.cstreak = 0; // 死掉：連殺中斷（懸賞歸零）
   const items = [];
   for (const slot of ['primary', 'secondary', 'throw1', 'throw2']) {
     const w = p.loadout[slot];
@@ -1580,6 +1581,12 @@ function applyDamage(p, target, dmg, headshot, weapon, now, extra = {}) {
     compDeath(r, target);
     const w = WEAPONS[weapon];
     addMoney(p, WPN.rewardOf(weapon), `擊殺 ${target.name}（${w ? w.short : ''}）`);
+    if (p.team !== target.team) {
+      // 懸賞：終結連殺中的敵人多拿錢（落後的隊伍抓到對面的大哥就能翻身）
+      const bounty = WPN.bountyOf(target.prevStreak);
+      if (bounty) addMoney(p, bounty, `懸賞：終結 ${target.name} 的 ${target.prevStreak} 連殺`);
+      p.cstreak = (p.cstreak || 0) + 1;
+    }
   }
   if (r.mode === 'tdm') {
     target.respawnAt = now + RESPAWN_MS;
