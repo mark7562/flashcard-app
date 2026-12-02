@@ -1,7 +1,8 @@
 // 武器資料：伺服器（判定傷害、射速、彈匣）和瀏覽器（畫面、手感）共用同一份
 // slot：primary 主武器 / secondary 副武器 / melee 刀 / throw 投擲物
 // body / head：打身體 / 打頭的傷害   fireMs：兩發之間最少隔多久   speed：拿著時的移動速度倍率
-// spread：散布 [站著, 移動（跑滿速）, 空中]；走得越快越不準   moveSpread：霰彈槍移動時彈丸再散開幾倍   recoil：後座力   kick：每發槍口往上跳多少
+// spread：散布 [站著, 移動（跑滿速）, 空中]；走得越快越不準   moveSpread：霰彈槍移動時彈丸再散開幾倍   recoil：連射時散布累積多快
+// rc：後座力彈道（全自動槍，見 recoilStep）   kick：沒有 rc 的槍每發槍口往上跳多少   pen：護甲穿透（有甲時多少比例直接扣血）
 // reloadEmptyMs：子彈打光後換彈（要多拉一次槍機／放套筒，比較久）
 // falloff：[開始衰減的距離, 衰減到最低的距離, 最低傷害倍率]
 // ads：瞄準 { zoom 放大倍率, ms 開鏡時間, spread 散布倍率, speed 移動倍率, scope 狙擊鏡種類 }
@@ -20,6 +21,7 @@
       id: 'rifle', slot: 'primary', name: 'M4A4', short: 'M4A4', side: 'def', icon: '🔫',
       mag: 30, fireMs: 100, reloadMs: 1800, reloadEmptyMs: 2300, body: 25, head: 70, speed: 1,
       spread: [0.004, 0.045, 0.09], recoil: 0.18, kick: 0.007, falloff: [22, 55, 0.8],
+      rc: { up: 0.013, climb: 10, side: 0.009, sway: 7, dir: -1 }, pen: 0.7,
       ads: { zoom: 1.4, ms: 200, spread: 0.35, speed: 0.75 },
       desc: '全自動，射速快、彈匣大，什麼距離都能打',
     },
@@ -27,6 +29,7 @@
       id: 'smg', slot: 'primary', name: 'MK9', short: 'MK9', side: 'def', icon: '🔫',
       mag: 32, fireMs: 62, reloadMs: 1600, reloadEmptyMs: 2000, body: 21, head: 52, speed: 1.08,
       spread: [0.01, 0.03, 0.07], recoil: 0.12, kick: 0.0042, falloff: [10, 26, 0.6],
+      rc: { up: 0.008, climb: 10, side: 0.01, sway: 4, dir: -1 }, pen: 0.5,
       ads: { zoom: 1.25, ms: 130, spread: 0.5, speed: 0.85 },
       desc: '射速最快、跑得快，近中距離很兇；遠距離傷害會掉',
     },
@@ -34,6 +37,7 @@
       id: 'shotgun', slot: 'primary', name: 'M87 泵動霰彈', short: 'M87', side: 'def', icon: '🔫',
       mag: 6, fireMs: 850, reloadMs: 0, body: 17, head: 26, speed: 1,
       spread: [0, 0, 0], recoil: 0.5, kick: 0.03, falloff: [7, 22, 0.3],
+      pen: 0.5,
       pellets: 9, pelletSpread: 0.075, moveSpread: 1.3, shells: { startMs: 500, eachMs: 480, pumpMs: 500 },
       ads: { zoom: 1.15, ms: 150, spread: 0.75, speed: 0.8 },
       desc: '一發 9 顆彈丸，近距離一發擊倒；每發要泵動上膛，一顆一顆裝彈（可以中途開槍）',
@@ -41,28 +45,32 @@
     sniper: {
       id: 'sniper', slot: 'primary', name: 'M24 栓動狙擊', short: 'M24', icon: '🎯',
       mag: 5, fireMs: 1250, reloadMs: 2800, reloadEmptyMs: 3300, body: 75, chest: 150, head: 200, speed: 0.9,
-      spread: [0.0004, 0.06, 0.12], recoil: 0.6, kick: 0.035, bolt: true, hipCone: 0.12,
+      spread: [0.0004, 0.06, 0.12], recoil: 0.6, kick: 0.04, bolt: true, hipCone: 0.12,
+      pen: 0.9,
       ads: { zoom: 4, ms: 320, spread: 1, speed: 0.55, scope: 'bolt' },
       desc: '開鏡打胸口以上一發擊倒（腹部、腿兩發）；每發都要拉栓；不開鏡幾乎打不準',
     },
     dmr: {
       id: 'dmr', slot: 'primary', name: 'M110 半自動狙擊', short: 'M110', icon: '🎯',
       mag: 7, fireMs: 340, reloadMs: 2400, reloadEmptyMs: 2900, body: 55, head: 110, speed: 0.93,
-      spread: [0.0008, 0.05, 0.1], recoil: 0.4, kick: 0.022, hipCone: 0.1,
+      spread: [0.0008, 0.05, 0.1], recoil: 0.4, kick: 0.035, hipCone: 0.1,
+      pen: 0.8,
       ads: { zoom: 2.5, ms: 250, spread: 1, speed: 0.6, scope: 'dmr' },
       desc: '可以連發的狙擊槍：身體兩發、爆頭一發擊倒；不開鏡幾乎打不準',
     },
     pistol: {
       id: 'pistol', slot: 'secondary', name: 'M9', short: 'M9', side: 'def', icon: '🔫',
       mag: 12, fireMs: 170, reloadMs: 1300, reloadEmptyMs: 1600, body: 22, head: 65, speed: 1.05,
-      spread: [0.003, 0.03, 0.07], recoil: 0.3, kick: 0.012, falloff: [12, 35, 0.75], lockBack: true,
+      spread: [0.003, 0.03, 0.07], recoil: 0.3, kick: 0.02, falloff: [12, 35, 0.75], lockBack: true,
+      pen: 0.5,
       ads: { zoom: 1.2, ms: 120, spread: 0.45, speed: 0.85 },
       desc: '換彈快、拿著跑得比較快，主武器沒子彈時的救命槍',
     },
     deagle: {
       id: 'deagle', slot: 'secondary', name: '沙鷹 .50', short: '沙鷹', icon: '🔫',
       mag: 7, fireMs: 340, reloadMs: 1700, reloadEmptyMs: 2000, body: 38, head: 100, speed: 1.05,
-      spread: [0.004, 0.05, 0.1], recoil: 0.75, kick: 0.035, falloff: [15, 40, 0.8], lockBack: true,
+      spread: [0.004, 0.05, 0.1], recoil: 0.75, kick: 0.06, falloff: [15, 40, 0.8], lockBack: true,
+      pen: 0.9,
       ads: { zoom: 1.25, ms: 170, spread: 0.4, speed: 0.85 },
       desc: '身體三發、爆頭一發擊倒；只有 7 發、後座很大',
     },
@@ -78,6 +86,7 @@
       id: 'lmg', slot: 'primary', name: 'M249', short: 'M249', icon: '🔫',
       mag: 50, fireMs: 82, reloadMs: 4300, reloadEmptyMs: 4900, body: 19, head: 50, speed: 0.82,
       spread: [0.014, 0.075, 0.13], recoil: 0.12, kick: 0.0055, falloff: [20, 50, 0.75], settle: { per: 0.05, min: 0.5 },
+      rc: { up: 0.009, climb: 12, side: 0.011, sway: 8, dir: 1, tail: 0.12 }, pen: 0.75,
       ads: { zoom: 1.35, ms: 330, spread: 0.5, speed: 0.6 },
       desc: '50 發彈匣；單發傷害低但能一直壓制；站著連射會稍微變準，邊走邊打很散；換彈超久、走路很慢',
     },
@@ -85,6 +94,7 @@
       id: 'burst', slot: 'primary', name: 'FAMAS', short: 'FAMAS', side: 'def', icon: '🔫',
       mag: 30, fireMs: 260, reloadMs: 2000, reloadEmptyMs: 2400, body: 30, head: 75, speed: 1,
       spread: [0.0022, 0.045, 0.09], recoil: 0.2, kick: 0.008, falloff: [35, 70, 0.9], burst: { n: 3, gapMs: 62 },
+      rc: { up: 0.011, climb: 9, side: 0.006, sway: 6, dir: -1 }, pen: 0.65,
       ads: { zoom: 1.6, ms: 220, spread: 0.3, speed: 0.72 },
       desc: '按一下打三發；中距離很準，兩串（四發）擊倒；貼臉輸給衝鋒槍',
     },
@@ -92,6 +102,7 @@
       id: 'carbine', slot: 'primary', name: 'M4A1-S', short: 'M4A1-S', side: 'def', icon: '🔫', quiet: true,
       mag: 25, fireMs: 95, reloadMs: 1900, reloadEmptyMs: 2300, body: 24, head: 62, speed: 1.03,
       spread: [0.004, 0.04, 0.085], recoil: 0.15, kick: 0.006, falloff: [18, 45, 0.75],
+      rc: { up: 0.011, climb: 10, side: 0.007, sway: 8, dir: -1 }, pen: 0.7,
       ads: { zoom: 1.45, ms: 190, spread: 0.35, speed: 0.78 },
       desc: '有消音器：槍聲很小，遠一點的人聽不到；傷害比步槍低一點',
     },
@@ -99,6 +110,7 @@
       id: 'autoshotgun', slot: 'primary', name: 'M1014 自動霰彈', short: 'M1014', icon: '💥',
       mag: 8, fireMs: 260, reloadMs: 2600, reloadEmptyMs: 3000, body: 11, head: 16, speed: 0.95,
       spread: [0.01, 0.05, 0.09], recoil: 0.5, kick: 0.025, pellets: 8, pelletSpread: 0.085, moveSpread: 1.3, falloff: [5, 18, 0.25],
+      pen: 0.5,
       ads: { zoom: 1.15, ms: 180, spread: 0.8, speed: 0.8 },
       desc: '不用泵動、可以連發，近距離兩發擊倒；彈丸傷害比較低、彈匣小',
     },
@@ -106,13 +118,15 @@
       id: 'mpistol', slot: 'secondary', name: 'M93 機槍手槍', short: 'M93', icon: '🔫',
       mag: 18, fireMs: 62, reloadMs: 1500, reloadEmptyMs: 1800, body: 15, head: 40, speed: 1.05,
       spread: [0.012, 0.045, 0.08], recoil: 0.2, kick: 0.009, falloff: [6, 18, 0.55], lockBack: true,
+      rc: { up: 0.011, climb: 6, side: 0.011, sway: 3, dir: 1 }, pen: 0.45,
       ads: { zoom: 1.15, ms: 120, spread: 0.6, speed: 0.85 },
       desc: '全自動手槍，射速超快但很散；近距離救命用',
     },
     revolver: {
       id: 'revolver', slot: 'secondary', name: '.357 左輪', short: '左輪', icon: '🤠',
       mag: 6, fireMs: 390, reloadMs: 2300, reloadEmptyMs: 2300, body: 45, head: 105, speed: 1.05,
-      spread: [0.0018, 0.05, 0.1], recoil: 0.8, kick: 0.04, falloff: [30, 60, 0.9],
+      spread: [0.0018, 0.05, 0.1], recoil: 0.8, kick: 0.065, falloff: [30, 60, 0.9],
+      pen: 0.85,
       ads: { zoom: 1.3, ms: 170, spread: 0.3, speed: 0.85 },
       desc: '6 發；很準、遠距離也有力，身體三發、爆頭一發；射速慢、換彈慢',
     },
@@ -121,6 +135,7 @@
       id: 'ak', slot: 'primary', name: 'AK-47', short: 'AK-47', icon: '🔫', side: 'atk',
       mag: 30, fireMs: 116, reloadMs: 2000, reloadEmptyMs: 2500, body: 27, head: 105, speed: 0.97,
       spread: [0.006, 0.06, 0.11], recoil: 0.26, kick: 0.01, falloff: [18, 50, 0.8],
+      rc: { up: 0.016, climb: 9, side: 0.012, sway: 6, dir: 1 }, pen: 0.78,
       ads: { zoom: 1.4, ms: 210, spread: 0.4, speed: 0.73 },
       desc: '進攻方的主力步槍：中近距離爆頭一槍擊倒（20 公尺內）；射速比 M4A4 慢、後座大，要會壓槍',
     },
@@ -128,6 +143,7 @@
       id: 'aks', slot: 'primary', name: 'AKS-74U', short: 'AKS-74U', icon: '🔫', side: 'atk',
       mag: 35, fireMs: 92, reloadMs: 1800, reloadEmptyMs: 2200, body: 22, head: 58, speed: 1.03,
       spread: [0.006, 0.035, 0.08], recoil: 0.16, kick: 0.006, falloff: [16, 42, 0.7],
+      rc: { up: 0.012, climb: 9, side: 0.011, sway: 5, dir: 1 }, pen: 0.65,
       ads: { zoom: 1.3, ms: 170, spread: 0.45, speed: 0.8 },
       desc: '進攻方的便宜步槍：35 發、跑起來也還算準；傷害比較低，遠距離會掉',
     },
@@ -135,6 +151,7 @@
       id: 'mac10', slot: 'primary', name: 'MAC-10', short: 'MAC-10', icon: '🔫', side: 'atk',
       mag: 30, fireMs: 55, reloadMs: 1700, reloadEmptyMs: 2100, body: 18, head: 46, speed: 1.1,
       spread: [0.016, 0.03, 0.07], recoil: 0.14, kick: 0.005, falloff: [8, 22, 0.55],
+      rc: { up: 0.008, climb: 8, side: 0.013, sway: 3, dir: 1 }, pen: 0.5,
       ads: { zoom: 1.2, ms: 120, spread: 0.6, speed: 0.88 },
       desc: '進攻方的衝鋒槍：射速超快、跑得快，邊跑邊打也不太散；站著也不會比較準，遠距離很弱',
     },
@@ -142,13 +159,15 @@
       id: 'sawedoff', slot: 'primary', name: '雙管短霰彈', short: '雙管霰彈', icon: '💥', side: 'atk',
       mag: 2, fireMs: 220, reloadMs: 2100, reloadEmptyMs: 2100, body: 14, head: 22, speed: 1.02,
       spread: [0, 0, 0], recoil: 0.55, kick: 0.035, pellets: 10, pelletSpread: 0.11, moveSpread: 1.15, falloff: [4, 14, 0.2],
+      pen: 0.5,
       ads: { zoom: 1.1, ms: 140, spread: 0.8, speed: 0.85 },
       desc: '進攻方的霰彈槍：只有 2 發但可以連開，貼臉一發擊倒；彈丸很散，距離一拉開就沒用',
     },
     tt33: {
       id: 'tt33', slot: 'secondary', name: 'TT-33', short: 'TT-33', icon: '🔫', side: 'atk',
       mag: 8, fireMs: 200, reloadMs: 1400, reloadEmptyMs: 1700, body: 26, head: 78, speed: 1.05,
-      spread: [0.0035, 0.035, 0.075], recoil: 0.38, kick: 0.015, falloff: [14, 38, 0.75], lockBack: true,
+      spread: [0.0035, 0.035, 0.075], recoil: 0.38, kick: 0.024, falloff: [14, 38, 0.75], lockBack: true,
+      pen: 0.55,
       ads: { zoom: 1.2, ms: 120, spread: 0.45, speed: 0.85 },
       desc: '進攻方的基本手槍：只有 8 發，但每發比 M9 痛',
     },
@@ -360,7 +379,37 @@
     return out;
   }
 
-  const W = { WEAPONS, PAIR, sideOk, forSide, basePistol, kitForSide, CHOICES, SLOT_OF, DEFAULT_LOADOUT, HAND_SLOTS, BOMB_SLOTS, slotsFor, isBombMode, ECON, SHOP, priceOf, rewardOf, cleanInv, LIST, clean, falloff, reloadTime, shellsLoaded, coneDirs };
+  // ---- 後座力彈道（CS 式：每把槍固定的路線，可以背、可以反向壓） ----
+  // rc：{ up 每發往上（弧度）, climb 前幾發主要往上爬（越爬越兇）, tail 爬完之後每發往上的比例,
+  //       side 之後每發左右擺多少, sway 擺幾發換一次方向, dir 先往哪邊（1 左、-1 右）, back 停火後每秒回正多少 }
+  // 沒有 rc 的槍（手槍、狙擊、霰彈）：每發往上跳 kick，左右小抖
+  // 回傳第 n 發（1 = 第一發打出去之後）讓槍口移動多少 [左右, 上下]
+  function recoilStep(w, n, rnd = Math.random) {
+    const R = w.rc;
+    const jit = () => 1 + (rnd() - 0.5) * 0.24; // 每發 ±12%，路線大致固定
+    if (!R) return [(rnd() - 0.5) * (w.kick || 0) * 0.3, (w.kick || 0) * jit()];
+    const c = R.climb;
+    const up = n <= c ? R.up * (0.5 + n / c) : R.up * (R.tail ?? 0.15);
+    const s0 = Math.round(c * 0.7);
+    const side = n < s0 ? R.side * 0.2 * R.dir : R.side * R.dir * Math.cos(Math.PI * (n - s0) / R.sway);
+    return [side * jit(), up * jit()];
+  }
+  const recoilBack = (w) => (w.rc && w.rc.back) || 7; // 停火後槍口回正的速度（每秒，指數）
+  // 停火多久之後開始回正
+  const recoilRestMs = (w) => (w.burst ? w.burst.gapMs : w.fireMs) * 1.15 + 20; // 點放：一串打完就開始回
+  // 連射累積的散布（加在槍本身的散布上），上下比左右大
+  const SPRAY = 0.025;
+  // 散布落點：base 是槍本身（站著／移動／空中）的散布，spray 是連射累積的散布（0~1）
+  // 回傳 [左右, 上下] 偏移（弧度）：圓形均勻分布 + 上下拉長的連射散布
+  function spreadOffset(base, spray, rnd = Math.random) {
+    const r1 = Math.sqrt(rnd()) * 0.5 * base, a1 = rnd() * Math.PI * 2;
+    const r2 = Math.sqrt(rnd()) * 0.5 * spray * SPRAY, a2 = rnd() * Math.PI * 2;
+    return [Math.cos(a1) * r1 + Math.cos(a2) * r2 * 0.6, Math.sin(a1) * r1 + Math.sin(a2) * r2 * 1.4];
+  }
+  // 護甲穿透：pen = 打在有甲的身體上，有多少比例直接扣血（其餘由護甲吸收、扣護甲）；沒寫的是 0.5
+  const penOf = (w) => (w && w.pen) ?? ECON.absorb;
+
+  const W = { recoilStep, recoilBack, recoilRestMs, spreadOffset, penOf, SPRAY, WEAPONS, PAIR, sideOk, forSide, basePistol, kitForSide, CHOICES, SLOT_OF, DEFAULT_LOADOUT, HAND_SLOTS, BOMB_SLOTS, slotsFor, isBombMode, ECON, SHOP, priceOf, rewardOf, cleanInv, LIST, clean, falloff, reloadTime, shellsLoaded, coneDirs };
   if (typeof module !== 'undefined' && module.exports) module.exports = W;
   else root.GAME_WEAPONS = W;
 })(typeof self !== 'undefined' ? self : this);

@@ -884,18 +884,20 @@ function think(p, r, now, dt, api) {
       if (W.settle && (b.moveK || 0) < 0.2) err *= Math.max(W.settle.min, 1 - W.settle.per * b.sprayN); // 輕機槍站穩越打越準
       // 槍的散布：跟玩家完全一樣（站著／移動看速度／空中），開鏡再乘上瞄準倍率
       let sp = b.ground ? W.spread[0] + (W.spread[1] - W.spread[0]) * (b.moveK || 0) : W.spread[2];
-      sp += (b.recoil || 0) * 0.03; // 連射累積的後座（跟玩家同一個公式）
-      if (scopeGun && W.ads) sp *= W.ads.spread;
-      if (W.hipCone) sp = 0; // 狙擊槍：上面已經是開鏡的準度
-      const jy = p.yaw + randn() * err + (Math.random() - 0.5) * sp;
-      const jp = p.pitch + randn() * err + (Math.random() - 0.5) * sp;
+      let spray = b.recoil || 0; // 連射累積的散布（跟玩家同一個公式）
+      if (scopeGun && W.ads) { sp *= W.ads.spread; spray *= W.ads.spread; }
+      if (W.hipCone) sp = spray = 0; // 狙擊槍：上面已經是開鏡的準度
+      const so = WPN.spreadOffset(sp, spray);
+      const jy = p.yaw + randn() * err + so[0];
+      const jp = p.pitch + randn() * err + so[1];
       if (b.burstStop) b.haltUntil = now + Math.max(W.fireMs, 60) + 140; // 這一串打完之前都站著
       b.sprayN += 1;
-      // 後座力：槍口往上跳（每把槍不同），機器人只壓得回一部分（新手 20%、普通 50%、老手 75%），沒壓掉的慢慢才拉回來
+      // 後座力：跟玩家同一條彈道（每把槍不同），機器人只壓得回一部分（新手 20%、普通 50%、老手 75%），沒壓掉的慢慢才拉回來
       b.recoil = Math.min(1, (b.recoil || 0) + (W.recoil || 0));
       const left = 1 - (c.recoilComp ?? 0.5);
-      b.aimOff[1] += (W.kick || 0) * left;
-      b.aimOff[0] += (Math.random() - 0.5) * (0.004 + (W.kick || 0) * 0.15) * left;
+      const st = WPN.recoilStep(W, W.burst ? (b.burstIdx || 0) + 1 : b.sprayN);
+      b.aimOff[0] += st[0] * left;
+      b.aimOff[1] += st[1] * left;
       const cp = Math.cos(jp);
       api.shoot(p, { d: [-Math.sin(jy) * cp, Math.sin(jp), -Math.cos(jy) * cp], o: [p.x, eyeY, p.z], s: (Math.random() * 1e9) | 0, a: scopeGun ? 1 : 0, m: +(b.moveK || 0).toFixed(2) });
       b.burstLeft -= 1;

@@ -605,11 +605,11 @@ function compRoundEnd(r, winner, reason) {
   r.econ.loss[loser] = Math.min(ECON.loss.length - 1, r.econ.loss[loser] + 1);
   r.reqs.clear();
 }
-// ---- 護甲：身體受到的傷害一半轉給護甲 ----
-function armorAbsorb(p, dmg, head, now) {
+// ---- 護甲：身體受到的傷害，一部分轉給護甲（看武器的穿透 pen：穿透越高，護甲擋得越少） ----
+function armorAbsorb(p, dmg, head, now, w) {
   const a = p.armor;
   if (!a || head || a.v <= 0 || dmg <= 0) return dmg;
-  const take = Math.min(a.v, dmg * ECON.absorb);
+  const take = Math.min(a.v, dmg * (1 - WPN.penOf(w)));
   a.v -= take;
   a.hitAt = now;
   if (a.v <= 0.01) a.v = 0;
@@ -1501,7 +1501,7 @@ function applyDamage(p, target, dmg, headshot, weapon, now, extra = {}) {
   if (now < target.protectUntil) return;
   if (isZ(r)) dmg = zDamage(p, target, dmg);
   const hadArmor = isComp(r) && !headshot && target.armor?.v > 0;
-  if (isComp(r)) dmg = armorAbsorb(target, dmg, headshot, now);
+  if (isComp(r)) dmg = armorAbsorb(target, dmg, headshot, now, WEAPONS[weapon]);
   // 助攻：記下每個敵人對這條命打了多少（實際扣掉的血）
   if (!isZ(r) && p.team !== target.team) {
     const log = (target.dmgLog ||= new Map());

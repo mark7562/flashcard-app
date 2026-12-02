@@ -28,7 +28,7 @@ if (IS_TOUCH) document.body.classList.add('touch');
 // ---------- 狀態 ----------
 const me = {
   id: 0, x: 0, y: 0, z: 0, vx: 0, vy: 0, vz: 0, yaw: 0, pitch: 0, onGround: false,
-  hp: 100, alive: false, seq: 0, reloadEnd: 0, lastShot: 0, recoil: 0,
+  hp: 100, alive: false, seq: 0, reloadEnd: 0, lastShot: 0, recoil: 0, punchY: 0, punchP: 0,
   kit: { ...WPN.DEFAULT_LOADOUT }, weapon: 'primary', ammoBy: {}, drawEnd: 0, kitUntil: 0, firedSince: false, swingAt: 0,
   combo: 0, heavyAt: 0, lastHeavy: false, lastDry: 0, meleeHitAt: 0,
   reloadStart: 0, reloadBase: 0, adsHeld: false, adsToggled: false, adsK: 0, adsOn: false,
@@ -214,7 +214,7 @@ function traceEnd(origin, dir) {
 }
 
 // ---------- 開槍 / 換彈 ----------
-const camDir = new THREE.Vector3();
+const camDir = new THREE.Vector3(), camRight = new THREE.Vector3(), camUp = new THREE.Vector3();
 const muzzle = new THREE.Vector3();
 // ---------- 武器 ----------
 function curW() { return WEAPONS[heldId()] || WEAPONS[me.kit.melee] || WEAPONS.knife; }
@@ -391,12 +391,13 @@ function shoot(now) {
   me.firedSince = true;
   camera.getWorldDirection(camDir);
   const full = !!w.ads && me.adsOn && me.adsK >= 0.98; // 完全瞄好了
-  const spread = currentSpread(w);
+  const [baseSp, spraySp] = spreadParts(w);
   const mk = moveFactor(w);
-  camDir.x += (Math.random() - 0.5) * spread;
-  camDir.y += (Math.random() - 0.5) * spread;
-  camDir.z += (Math.random() - 0.5) * spread;
-  camDir.normalize();
+  // 散布：槍本身的圓形散布 + 連射累積的散布（上下比左右大），在鏡頭的左右／上下方向偏移
+  const [ox, oy] = WPN.spreadOffset(baseSp, spraySp);
+  camera.updateMatrixWorld();
+  camRight.setFromMatrixColumn(camera.matrixWorld, 0); camUp.setFromMatrixColumn(camera.matrixWorld, 1);
+  camDir.addScaledVector(camRight, Math.tan(ox)).addScaledVector(camUp, Math.tan(oy)).normalize();
   const origin = new THREE.Vector3(me.x, me.y + EYE, me.z);
   const seed = (Math.random() * 2147483647) | 0;
   const hip = !!w.hipCone && !full; // 狙擊槍沒開鏡：子彈落在大圈圈裡
@@ -414,9 +415,10 @@ function shoot(now) {
     addTracer(muzzle.clone(), end);
     addSpark(end);
   }
-  // 後座力
-  me.pitch = Math.min(1.5, me.pitch + w.kick);
-  me.yaw += (Math.random() - 0.5) * (0.004 + w.kick * 0.15);
+  // 後座力（CS 式）：槍口照這把槍固定的彈道往上、往左右跑（鏡頭跟著跑，準心就是下一發的位置）；
+  // 玩家要往反方向拉才壓得住，停火後槍口自己慢慢回到原本瞄的地方
+  const st = WPN.recoilStep(w, w.burst ? me.burstN : me.spray);
+  me.punchY += st[0]; me.punchP += st[1];
   me.recoil = Math.min(1, me.recoil + w.recoil);
   sfx(w.id, w.id === 'pistol' ? 0.42 : 0.5);
   // 打光自動換彈；手槍先停一下讓人看到套筒停在後面；栓狙、霰彈槍先拉栓／泵動
@@ -431,13 +433,18 @@ function moveFactor(w) {
   return Math.min(1, Math.max(0, (Math.hypot(me.vx, me.vz) - 0.5) / (SPEED * w.speed - 0.5)));
 }
 // 目前的散布：站著／移動（看速度）／空中，加上連射後座；瞄準時再乘上瞄準倍率
-function currentSpread(w) {
-  let sp = me.onGround ? w.spread[0] + (w.spread[1] - w.spread[0]) * moveFactor(w) : w.spread[2];
-  sp += me.recoil * 0.03;
-  if (w.ads) sp *= 1 + (w.ads.spread - 1) * me.adsK;
+// 回傳 [槍本身的散布, 連射累積的散布（0~1，乘上 WPN.SPRAY 才是弧度）]
+function spreadParts(w) {
+  const sp = me.onGround ? w.spread[0] + (w.spread[1] - w.spread[0]) * moveFactor(w) : w.spread[2];
+  let k = 1;
+  if (w.ads) k *= 1 + (w.ads.spread - 1) * me.adsK;
   // 輕機槍：站穩連射，越打越準
-  if (w.settle && me.onGround && moveFactor(w) < 0.2 && performance.now() - me.lastShot < w.fireMs * 2.5) sp *= Math.max(w.settle.min, 1 - w.settle.per * (me.spray || 0));
-  return sp;
+  if (w.settle && me.onGround && moveFactor(w) < 0.2 && performance.now() - me.lastShot < w.fireMs * 2.5) k *= Math.max(w.settle.min, 1 - w.settle.per * (me.spray || 0));
+  return [sp * k, me.recoil * k];
+}
+function currentSpread(w) {
+  const [a, b] = spreadParts(w);
+  return a + b * WPN.SPRAY;
 }
 function cooldown(w) {
   if (w.burst && me.burstN > 0 && me.burstN < w.burst.n) return w.burst.gapMs; // 同一串裡的下一發
@@ -3020,12 +3027,20 @@ function frame() {
 
   // 鏡頭與槍的晃動
   me.recoil = Math.max(0, me.recoil - dt * 3);
+  // 停火一下之後，後座力把槍口帶走的部分慢慢回正
+  {
+    const cw = WPN.WEAPONS[heldId()];
+    if (!me.alive || !cw || cw.melee || now - me.lastShot > WPN.recoilRestMs(cw)) {
+      const k = me.alive && cw ? Math.exp(-WPN.recoilBack(cw) * dt) : 0;
+      me.punchY *= k; me.punchP *= k;
+    }
+  }
   const speed = Math.hypot(me.vx, me.vz);
   if (me.onGround && speed > 0.5) bob += dt * speed * 1.6;
   if (playing && !(isRounds() && !me.alive)) {
     // 走路時鏡頭上下晃；瞄準時晃動減少（開鏡放大後晃動會被放大）
     camera.position.set(me.x, me.y + EYE + (me.alive ? Math.sin(bob * 2) * 0.03 * (1 - 0.85 * (me.adsK || 0)) : -1.2), me.z);
-    camera.rotation.set(me.pitch, me.yaw, 0);
+    camera.rotation.set(Math.max(-1.55, Math.min(1.55, me.pitch + me.punchP)), me.yaw + me.punchY, 0);
     // 爆炸震動、震撼彈搖晃
     // 有人跟你站在同一個位置（一起重生、從你身上穿過去）：他的頭會塞滿整個鏡頭（一大片青色面罩），先藏起來
     for (const o of remotes.values()) {
