@@ -810,7 +810,16 @@ function think(p, r, now, dt, api) {
   // 只有狙擊槍會開鏡（步槍不開鏡：模擬試過，會讓防守方明顯變弱）
   if (!(b.state === 'engage' && tgt && scopeGun) || p.reloadUntil) p.adsSince = 0;
   // 沒子彈就換彈；沒在打的時候，彈匣剩一半也先補滿
-  if (W.mag && !p.reloadUntil && (ammo <= 0 || (!seen && b.state === 'patrol' && ammo < W.mag * 0.5))) api.reload(p);
+  // 爆破模式：交火完、沒看到人的空檔也先補彈（剩一半以下），躲掩體的部分在下面任務那邊處理
+  const lull = b.state === 'obj' && !p.actKind && now - (b.lastSeenAt || 0) > 1500 && now - (b.hurtAt || 0) > 1500;
+  if (W.mag && !p.reloadUntil && (ammo <= 0 || (!seen && (b.state === 'patrol' || lull) && ammo < W.mag * 0.5))) api.reload(p);
+  // 對槍中打光子彈、又不能拔手槍：不要站在原地換彈，邊換邊退到擋得住對方的掩體後面（面朝對方）
+  if (seen && b.state === 'engage' && W.mag && p.reloadUntil > now && ammo <= 0 && !r.z && !p.actKind && b.level !== 'easy' && now - (b.rlRetAt || 0) > 4000) {
+    const cover = findCover(p, seen, nav);
+    if (cover) { b.rlRetAt = now; b.state = 'retreat'; b.holdUntil = 0; setGoal(p, b, nav, cover[0], cover[1]); }
+  }
+  // 大地圖中路撤退中：看得到人也邊打邊往包點退（打一串、退一段）
+  const falling = !!(b.fall && b.fall.round === r.round && b.holdPt && Math.hypot(p.x - b.holdPt[0], p.z - b.holdPt[1]) > 7);
 
   // 爆破模式：埋彈／拆彈到一半看到敵人或被打 → 停下來先打（快完成了、或不做就輸了才硬撐）
   // 拆彈：只有「真的看到敵人」才停（聽到聲音、剛剛瞄到一眼的記憶不算），而且時間要夠打完再重拆；不然就硬拆
@@ -978,7 +987,12 @@ function think(p, r, now, dt, api) {
       const bx = -dx / dist, bz = -dz / dist, k = nav.cellOf(p.x + bx * 0.9, p.z + bz * 0.9);
       if (nav.ok[k] && Math.abs(nav.h[k] - p.y) <= STEP) { mx += bx * 0.8; mz += bz * 0.8; }
     }
-    if (!b.pushing && b.state === 'engage') b.path = null; // 剛決定去躲（retreat）就保留去掩體的路
+    if (falling && !b.pushing && !W.melee) {
+      if (!b.path || now >= (b.repathAt || 0)) { setGoal(p, b, nav, b.holdPt[0], b.holdPt[1]); b.repathAt = now + 700; }
+      const f = followPath(p, b);
+      if (f) { mx += f.mx; mz += f.mz; if (f.jump) wantJump = true; }
+      b.strafeDir = 0;
+    } else if (!b.pushing && b.state === 'engage') b.path = null; // 剛決定去躲（retreat）就保留去掩體的路
   } else {
     // ---- 移動：巡邏 / 查看 / 搜尋 / 撤退 / 守點 ----
     if (b.state === 'retreat') {
@@ -1012,6 +1026,11 @@ function think(p, r, now, dt, api) {
           o.goal = b.coverPt;
           o.look = b.hurtFrom;
         }
+      }
+      // 換彈中、剛交火過（8 秒內）：先躲到擋得住那個方向的掩體後面，面朝敵人那邊退過去，不在空地上換
+      if (!hurt && !o.act && !p.actKind && p.reloadUntil > now && b.lastSeen && now - (b.lastSeenAt || 0) < 8000) {
+        if (b.rlAt !== p.reloadUntil) { b.rlAt = p.reloadUntil; b.rlCover = findCover(p, { x: b.lastSeen[0], y: b.lastSeen[2] ?? p.y, z: b.lastSeen[1] }, nav); }
+        if (b.rlCover) o = { ...o, goal: b.rlCover, look: [b.lastSeen[0], b.lastSeen[1]], face: true, hold: false };
       }
       // 假打：沒看到人也朝包點開幾槍，讓防守方以為要打這邊
       if (o.noise && !seen && W.mag && ammo > 0 && !p.reloadUntil && now >= (b.noiseAt || 0) && now >= b.nextShotAt) {
@@ -1407,8 +1426,18 @@ function bombObjective(p, b, r, nav, now) {
       } else b.retakeHold = false;
       // 前壓：最敢衝的 1～2 個人開局先往外壓
       const brave = bots.filter((q) => q.bot.role !== 'mid' || q === p).sort((a, c) => (c.bot.pers?.risk || 0) - (a.bot.pers?.risk || 0)).map((q) => q.id);
-      if (plan.def === 'push' && b.role !== 'mid' && brave.indexOf(p.id) < (bots.length >= 4 ? 2 : 1) && pos.fwd[b.role]?.length) {
-        const f = pos.fwd[b.role][Math.floor(Math.random() * pos.fwd[b.role].length)];
+      // 大地圖：前壓要兩個人一起（同一個包點的兩個人一起往外壓），不會一個人落單被圍
+      const pushOk = LONG_MAP[r.rules.map]
+        ? (plan.pushSite ||= (Math.random() < 0.5 ? 'A' : 'B')) === b.role && bots.filter((q) => q.bot.role === b.role).length >= 2
+        : brave.indexOf(p.id) < (bots.length >= 4 ? 2 : 1);
+      if (plan.def === 'push' && b.role !== 'mid' && pushOk && pos.fwd[b.role]?.length) {
+        const fl = pos.fwd[b.role];
+        let f = fl[Math.floor(Math.random() * fl.length)];
+        if (LONG_MAP[r.rules.map]) {
+          // 第二個人站在第一個人旁邊（互相補槍）
+          if (plan.pushPt && plan.pushRound === r.round) f = [...fl].sort((a2, c2) => Math.abs(Math.hypot(a2[0] - plan.pushPt[0], a2[1] - plan.pushPt[1]) - 4) - Math.abs(Math.hypot(c2[0] - plan.pushPt[0], c2[1] - plan.pushPt[1]) - 4))[0];
+          else { plan.pushPt = f; plan.pushRound = r.round; }
+        }
         b.forward = true; b.fwdPt = [f[0], f[1]]; b.fwdLook = f[2]; b.fwdUntil = now + rand(15000, 28000);
       }
       // 繞後：守中路的那個人等進攻方衝點，再從他們後面打
@@ -1554,8 +1583,29 @@ function bombObjective(p, b, r, nav, now) {
   }
   // ---- 防守方 ----
   const pos = defPositions(nav);
-  const alertOn = plan.alert && now - plan.alertAt < 20000 ? plan.alert : null;
+  // 中路猜的（alertSoft）只猜對一半左右：不讓守點的人提早跑掉，只拿來決定中路的人往哪邊退
+  const alertOn = plan.alert && !plan.alertSoft && now - plan.alertAt < 20000 ? plan.alert : null;
+  const softOn = plan.alert && plan.alertSoft && now - plan.alertAt < 15000 ? plan.alert : null;
   const contact = (b.lastSeenAt || 0) > plan.start || now - (b.hurtAt || 0) < 3000;
+  // 大地圖的中路：看到 2 個以上的敵人、或被打 → 不要一個人硬打，邊打邊退回包點跟隊友會合
+  if (b.role === 'mid' && !b.flank && LONG_MAP[r.rules.map] && b.midRound !== r.round) {
+    const near = [...(plan.intel?.values() || [])].filter((e) => now - e.at < 3000 && Math.hypot(e.x - p.x, e.z - p.z) < 40).length;
+    if (near >= 2 || (now - (b.hurtAt || 0) < 1500 && near >= 1)) {
+      b.midRound = r.round;
+      const to = alertOn || softOn || map.sites.map((x) => x.id).sort((a2, c2) => { const A2 = site(a2).c, C2 = site(c2).c; return Math.hypot(A2[0] - p.x, A2[1] - p.z) - Math.hypot(C2[0] - p.x, C2[1] - p.z); })[0];
+      b.role = to;
+      const pool = pos.inside[to];
+      b.holdPt = pool[Math.floor(Math.random() * pool.length)];
+      const es = [...plan.intel.values()].filter((e) => now - e.at < 3000 && Math.hypot(e.x - p.x, e.z - p.z) < 40);
+      b.fall = { round: r.round, pt: [es.reduce((a, e) => a + e.x, 0) / es.length, es.reduce((a, e) => a + e.z, 0) / es.length] };
+      radio(r, p, 'midfall', `中路來了 ${near} 個人，我先退回 ${to} 點！`, now);
+    }
+  }
+  // 中路撤退：面朝敵人來的方向倒退走（不把背留給對方），快到包點（7 公尺內）才轉身進去
+  if (b.fall && b.fall.round === r.round) {
+    if (Math.hypot(p.x - b.holdPt[0], p.z - b.holdPt[1]) > 7) return { goal: b.holdPt, look: b.fall.pt, face: true };
+    b.fall = null;
+  }
   // 前壓：開局在包點外面等，看到人、被打、或時間到就退回包點
   if (b.forward) {
     if (now < b.fwdUntil && !contact && !alertOn) return { goal: b.fwdPt, look: b.fwdLook };
@@ -1721,10 +1771,67 @@ function regroup(p, b, r, now, plan, alertOn, map, nav) {
 // ---------- 機器人丟投擲物 ----------
 const NADE_USE = { easy: 0.4, normal: 0.85, hard: 1 };
 // 閃光／震撼：同一隊 2.5 秒內只丟一顆，而且隊友在落點附近（7 公尺內）就不丟（不會閃到自己人）
-function flashOk(r, p, t, now) {
+function flashOk(r, p, t, now, kind = 'flash') {
   const fa = (r.botPlan.flashAt ||= [0, 0]);
   if (now - fa[p.team] < 2500) return false;
-  return ![...r.players.values()].some((q) => q !== p && q.alive && q.team === p.team && Math.hypot(q.x - t[0], q.z - t[2]) < 7);
+  return !flashesMates(r, p, [t[0], (t[1] || 0) + (kind === 'flash' ? 1.5 : 0.3), t[2]], kind);
+}
+// 閃光／震撼在 pt 爆開：會不會閃到自己人（包括丟的人自己）
+// 看得到爆點、在範圍內、而且大致面向那邊（或面向 faceTo：衝點的人會看著包點）才算會被閃到
+function flashesMates(r, p, pt, kind, faceTo) {
+  const boxes = MAP.get(r.rules.map).boxes;
+  const fuse = (NADE.NADES[kind]?.fuse || 1400) / 1000;
+  for (const q of r.players.values()) {
+    if (!q.alive || q.team !== p.team) continue;
+    // 隊友會一直走：現在的位置、跟爆開那時候大概會走到的位置都要檢查
+    const h = q.history, n = h?.length || 0;
+    const vx = n >= 2 ? (h[n - 1].x - h[0].x) / Math.max(0.1, (h[n - 1].t - h[0].t) / 1000) : 0;
+    const vz = n >= 2 ? (h[n - 1].z - h[0].z) / Math.max(0.1, (h[n - 1].t - h[0].t) / 1000) : 0;
+    for (const [x, z] of [[q.x, q.z], [q.x + vx * fuse, q.z + vz * fuse]]) {
+      const eye = [x, q.y + 1.6, z];
+      const d = Math.hypot(pt[0] - eye[0], pt[1] - eye[1], pt[2] - eye[2]);
+      if (kind === 'stun') { if (d < NADE.NADES.stun.radius + 1 && !segmentBlocked(pt, eye, boxes)) return true; continue; }
+      if (d > NADE.NADES.flash.range || segmentBlocked(pt, eye, boxes)) continue;
+      if (q === p) return true; // 丟的人自己看得到爆點：丟完一定還看著那邊
+      const toPt = yawTo(pt[0] - x, pt[2] - z);
+      const ang = Math.min(Math.abs(angleDiff(q.yaw, toPt)), faceTo ? Math.abs(angleDiff(yawTo(faceTo[0] - x, faceTo[1] - z), toPt)) : 9, n >= 2 && Math.hypot(vx, vz) > 1 ? Math.abs(angleDiff(yawTo(vx, vz), toPt)) : 9);
+      if (ang < 1.0 || (ang < 1.8 && d < 20)) return true; // 正面 30 公尺內、側面 20 公尺內都會白畫面超過 1 秒
+    }
+  }
+  return false;
+}
+// 火焰彈／手榴彈的落點附近有沒有隊友（會燒到、炸到自己人就不丟）
+function matesNear(r, p, pt, rad) {
+  return [...r.players.values()].some((q) => q.alive && q.team === p.team && Math.hypot(q.x - pt[0], q.z - pt[2]) < rad);
+}
+const HURT_R = { molotov: NADE.NADES.molotov.radius + 2.5, frag: NADE.NADES.frag.radius + 0.5 };
+// 閃光要丟哪裡：找一個「敵人（已知位置，不知道就用常見的守點）看得到、隊友不會被閃到」的爆點
+// 丟的人自己看不到爆點最好（越過轉角爆開）
+function flashPick(r, p, map, siteId, now, fallback) {
+  const S = map.sites.find((s) => s.id === siteId);
+  if (!S) return null;
+  const boxes = map.boxes;
+  const known = teamSeenNear(r, p.team, S.c[0], S.c[1], 30, 6000, now).map((e) => [e.x, 0, e.z]);
+  const foes = known.length ? known : (fallback || map.holds[siteId] || []).map((h) => [h[0], h[2] || 0, h[1]]);
+  const cands = [[S.c[0], 0, S.c[1]], ...foes];
+  for (const e of map.entries[siteId] || []) {
+    const dx = S.c[0] - e[0], dz = S.c[1] - e[1], L = Math.hypot(dx, dz) || 1;
+    cands.push([e[0] + dx / L * 3, 0, e[1] + dz / L * 3]); // 入口往包點裡面一點：剛好越過轉角
+  }
+  const eye = [p.x, p.y + 1.6, p.z];
+  let best = null;
+  for (const c of cands) {
+    const B = [c[0], c[1] + 1.5, c[2]];
+    const dd = Math.hypot(B[0] - p.x, B[2] - p.z);
+    if (dd < 6 || dd > 28) continue;
+    let sc = 0;
+    for (const f of foes) { const fe = [f[0], f[1] + 1.6, f[2]]; if (Math.hypot(fe[0] - B[0], fe[1] - B[1], fe[2] - B[2]) < 20 && !segmentBlocked(B, fe, boxes)) sc++; }
+    if (!sc) continue;
+    if (segmentBlocked(eye, B, boxes)) sc += 0.5;
+    if (flashesMates(r, p, B, 'flash', S.c)) continue;
+    if (!best || sc > best.sc) best = { sc, target: c };
+  }
+  return best ? best.target : null;
 }
 // 隊伍最近（ms 內）在 (x, z) 附近 rad 公尺看到的敵人
 function teamSeenNear(r, team, x, z, rad, ms, now) {
@@ -1763,6 +1870,13 @@ function nadeBrain(p, b, r, now, api, seeing) {
       const [dx0, dy0, dz0] = t.d, hz = Math.hypot(dx0, dz0);
       const yaw0 = Math.atan2(dx0, dz0) + ny, pit0 = Math.atan2(dy0, hz) + np;
       const d = [Math.sin(yaw0) * Math.cos(pit0), Math.sin(pit0), Math.cos(yaw0) * Math.cos(pit0)];
+      const kind = p.loadout[t.slot];
+      if (kind === 'flash' || kind === 'stun') {
+        // 出手前用真正的彈道再算一次爆點：走到一半位置變了、會閃到自己人就不丟
+        const L = NADE.launch([p.x, p.y + 1.6, p.z], d, t.far), sim = NADE.simulate(map.boxes, L.o, L.v, kind);
+        const e = sim.pts[sim.pts.length - 1];
+        if (flashesMates(r, p, e, kind, t.face)) { b.throwing = null; b.nadeCd = now + 1500; api.switchTo(p, 'primary'); return null; }
+      }
       api.throwNade(p, { d, far: t.far, o: [p.x, p.y + 1.6, p.z] });
       b.throwing = null;
       b.nadeCd = now + 1500;
@@ -1781,26 +1895,49 @@ function nadeBrain(p, b, r, now, api, seeing) {
   const attack = p.team === r.attackTeam;
   const faking = plan && (plan.phase === 'fake' || (plan.type === 'fake' && plan.phase === 'stage'));
   const nadeSite = faking ? plan.fake : plan?.site;
-  if (attack && plan && bomb && bomb.state !== 'planted' && b.atkRole !== 'lurk' && now >= plan.execAt && now - plan.execAt < 6000 && b.stagePt && (Math.hypot(b.stagePt[0] - p.x, b.stagePt[1] - p.z) < 8 || (plan.phase === 'fake' && b.atkRole === 'faker'))) {
-    // 進攻：衝點前對包點丟煙（擋住守點的人）和閃光（假打的時候丟在假的那邊）
-    const site = map.sites.find((s) => s.id === nadeSite);
-    const slot = pick ? null : want(['smoke']) || want(['flash', 'stun']);
-    if (slot) {
-      const kind = p.loadout[slot];
-      const h = map.holds[nadeSite][p.id % map.holds[nadeSite].length];
-      pick = { slot, target: kind === 'smoke' ? [h[0], h[2] || 0, h[1]] : [site.c[0], 0, site.c[1]] };
-      if (kind !== 'smoke' && !flashOk(r, p, pick.target, now)) pick = null;
+  const planted = bomb && bomb.state === 'planted';
+  const kindOf = (slot) => p.loadout[slot];
+  // 火焰彈／手榴彈：落點附近有隊友就不丟
+  const hurtPick = (slot, t) => (slot && !matesNear(r, p, t, HURT_R[kindOf(slot)] || 5) ? { slot, target: t } : null);
+  // 閃光彈：挑一個閃得到敵人、閃不到隊友的爆點；震撼彈照目標丟，但會檢查隊友
+  const flashTo = (slot, siteId, t, fallback) => {
+    if (!slot) return null;
+    const face = map.sites.find((x) => x.id === siteId)?.c;
+    if (kindOf(slot) === 'flash') { const f = flashPick(r, p, map, siteId, now, fallback); return f && flashOk(r, p, f, now) ? { slot, target: f, face } : null; }
+    if (kindOf(slot) === 'stun') return flashOk(r, p, t, now, 'stun') ? { slot, target: t, face } : null;
+    return { slot, target: t };
+  };
+  if (!attack && b.fall && b.fall.round === r.round && b.fallNade !== r.round && !seeing) {
+    // 中路撤退：往身後（敵人追來的方向）丟煙或火，擋住追兵
+    b.fallNade = r.round;
+    const [fx, fz] = b.fall.pt, d = Math.hypot(fx - p.x, fz - p.z);
+    if (d > 6) {
+      const k = Math.min(12, d * 0.6) / d, t = [p.x + (fx - p.x) * k, 0, p.z + (fz - p.z) * k];
+      const sm = want(['smoke']);
+      pick = sm ? { slot: sm, target: t } : hurtPick(want(['molotov']), t);
     }
-  } else if (attack && plan?.go && bomb && bomb.state !== 'planted' && b.entryNade !== r.round && b.atkRole !== 'lurk'
+  } else if (attack && plan && bomb && !planted && b.atkRole !== 'lurk' && now >= plan.execAt && now - plan.execAt < 6000 && b.stagePt && (Math.hypot(b.stagePt[0] - p.x, b.stagePt[1] - p.z) < 8 || (plan.phase === 'fake' && b.atkRole === 'faker'))) {
+    // 進攻：衝點前對包點丟煙（擋住守點的人）和閃光（閃守點的人，不閃到自己人）
+    const sm = want(['smoke']);
+    if (sm) { const h = map.holds[nadeSite][p.id % map.holds[nadeSite].length]; pick = { slot: sm, target: [h[0], h[2] || 0, h[1]] }; }
+    else { const site = map.sites.find((x) => x.id === nadeSite); pick = flashTo(want(['flash', 'stun']), nadeSite, [site.c[0], 0, site.c[1]]); }
+  } else if (attack && plan?.go && bomb && !planted && b.atkRole !== 'lurk' && (b.entryNade !== r.round || b.entryFlash !== r.round)
     && Math.hypot(p.x - map.sites.find((s) => s.id === plan.site).c[0], p.z - map.sites.find((s) => s.id === plan.site).c[1]) < 22) {
-    // 進點：往看不到的守點角落丟火焰彈／手雷，把躲在裡面的人逼出來（每回合一次）
-    b.entryNade = r.round;
-    const slot = want(['molotov', 'frag']);
-    const eye2 = [p.x, p.y + 1.6, p.z];
-    const corner = slot && (map.holds[plan.site] || []).filter((h) => { const d = Math.hypot(h[0] - p.x, h[1] - p.z); return d > 7 && d < 22 && segmentBlocked(eye2, [h[0], (h[2] || p.y) + 1.2, h[1]], map.boxes); })
-      .sort((a, c) => Math.hypot(a[0] - p.x, a[1] - p.z) - Math.hypot(c[0] - p.x, c[1] - p.z))[0];
-    if (corner) pick = { slot, target: [corner[0], corner[2] || 0, corner[1]] };
-  } else if (!attack && plan && !(bomb && bomb.state === 'planted') && plan.alert && now - plan.alertAt < 6000 && b.delayNade !== r.round) {
+    // 進點：往看不到的守點角落丟手雷／火焰彈（手雷優先：火會擋到自己人進點），再找機會丟閃光
+    if (b.entryNade !== r.round) {
+      b.entryNade = r.round;
+      const slot = want(['frag']) || want(['molotov']);
+      const eye2 = [p.x, p.y + 1.6, p.z];
+      const corner = slot && (map.holds[plan.site] || []).filter((h) => { const d = Math.hypot(h[0] - p.x, h[1] - p.z); return d > 7 && d < 22 && segmentBlocked(eye2, [h[0], (h[2] || p.y) + 1.2, h[1]], map.boxes); })
+        .sort((a, c) => Math.hypot(a[0] - p.x, a[1] - p.z) - Math.hypot(c[0] - p.x, c[1] - p.z))[0];
+      if (corner) pick = hurtPick(slot, [corner[0], corner[2] || 0, corner[1]]);
+    }
+    if (!pick && b.entryFlash !== r.round && !seeing) {
+      const st = map.sites.find((s) => s.id === plan.site);
+      pick = flashTo(want(['flash', 'stun']), plan.site, [st.c[0], 0, st.c[1]]);
+      if (pick) b.entryFlash = r.round;
+    }
+  } else if (!attack && plan && !planted && plan.alert && now - plan.alertAt < 6000 && b.delayNade !== r.round) {
     // 拖延：隊友剛在入口外看到敵人（還沒衝進來）→ 往那個入口丟火焰彈／手雷
     const S = map.sites.find((s) => s.id === plan.alert);
     const sight = S && teamSeenNear(r, p.team, S.c[0], S.c[1], 30, 2500, now).pop();
@@ -1808,28 +1945,34 @@ function nadeBrain(p, b, r, now, api, seeing) {
     if (slot) {
       const ent = map.entries[plan.alert].reduce((a, e) => (Math.hypot(e[0] - sight.x, e[1] - sight.z) < Math.hypot(a[0] - sight.x, a[1] - sight.z) ? e : a));
       const d = Math.hypot(ent[0] - p.x, ent[1] - p.z);
-      if (d > 8 && d < 26 && Math.hypot(ent[0] - sight.x, ent[1] - sight.z) < 12) { b.delayNade = r.round; pick = { slot, target: [ent[0], 0, ent[1]] }; }
+      if (d > 8 && d < 26 && Math.hypot(ent[0] - sight.x, ent[1] - sight.z) < 12) { pick = hurtPick(slot, [ent[0], 0, ent[1]]); if (pick) b.delayNade = r.round; }
     }
+  } else if (!attack && !planted && b.alert && now - (b.heardAt || 0) < 2500 && !seeing && b.earlyNade !== r.round && plan && (plan.earlyN || 0) < 2 && map.entries[b.role]) {
+    // 守點聽到腳步聲（還沒看到人）：先往聲音那邊的入口丟火／手雷拖時間（每隊每回合最多 2 顆）
+    b.earlyNade = r.round;
+    const [hx, hz] = b.alert;
+    const ent = map.entries[b.role].reduce((a, e) => (Math.hypot(e[0] - hx, e[1] - hz) < Math.hypot(a[0] - hx, a[1] - hz) ? e : a));
+    const t = Math.hypot(ent[0] - hx, ent[1] - hz) < 7 ? [ent[0], 0, ent[1]] : [hx, 0, hz];
+    const d = Math.hypot(t[0] - p.x, t[2] - p.z);
+    if (d > 8 && d < 25) { pick = hurtPick(want(['molotov', 'frag']), t); if (pick) plan.earlyN = (plan.earlyN || 0) + 1; }
   } else if (!attack && plan?.rg && !plan.rg.go && b.rgPt && Math.hypot(b.rgPt[0] - p.x, b.rgPt[1] - p.z) < 6 && b.rgNade !== r.round) {
     // 先退再會合：要一起進點前，對包點丟煙、閃光
     const S = map.sites.find((s) => s.id === plan.rg.site);
     const slot = want(['smoke', 'flash', 'stun']);
-    if (slot) {
-      const t = [S.c[0], 0, S.c[1]];
-      if (p.loadout[slot] === 'smoke' || flashOk(r, p, t, now)) { b.rgNade = r.round; pick = { slot, target: t }; }
-    }
-  } else if (bomb && bomb.state === 'planted') {
+    const t = [S.c[0], 0, S.c[1]];
+    pick = slot && kindOf(slot) === 'smoke' ? { slot, target: t } : flashTo(slot, plan.rg.site, t, map.post?.[plan.rg.site]);
+    if (pick) b.rgNade = r.round;
+  } else if (planted) {
     const defusing = [...r.players.values()].some((q) => q.alive && q.actKind === 'defuse');
     if (attack && defusing && Math.hypot(bomb.x - p.x, bomb.z - p.z) < 28) {
       // 有人在拆彈：丟火或手雷到炸彈上
-      const slot = want(['molotov', 'frag']);
-      if (slot) pick = { slot, target: [bomb.x, bomb.y, bomb.z] };
+      pick = hurtPick(want(['molotov', 'frag']), [bomb.x, bomb.y, bomb.z]);
     } else if (!attack && b.rallyPt && Math.hypot(b.rallyPt[0] - p.x, b.rallyPt[1] - p.z) < 6) {
-      // 回防前：對炸彈附近丟煙、閃光
+      // 回防前：對炸彈附近丟煙、閃光（閃光閃守包的人，不閃到一起回防的隊友）
       const slot = want(['smoke', 'flash', 'stun']);
       const st = map.sites.find((x) => x.id === bomb.site), known = r.bombIntel?.known && r.bombIntel.at === bomb.plantedAt;
-      if (slot) pick = { slot, target: known || !st ? [bomb.x, bomb.y, bomb.z] : [st.c[0], bomb.y, st.c[1]] }; // 還不知道炸彈確切位置：丟包點中間
-      if (pick && p.loadout[slot] !== 'smoke' && !flashOk(r, p, pick.target, now)) pick = null;
+      const t = known || !st ? [bomb.x, bomb.y, bomb.z] : [st.c[0], bomb.y, st.c[1]]; // 還不知道炸彈確切位置：丟包點中間
+      pick = slot && kindOf(slot) === 'smoke' ? { slot, target: t } : flashTo(slot, bomb.site, t, map.post?.[bomb.site]);
     } else if (attack && !defusing && b.postSmoke !== r.round) {
       // 守包：看到防守方從某個入口過來 → 往那個入口丟煙擋住
       const sight = teamSeenNear(r, p.team, bomb.x, bomb.z, 32, 3000, now).pop();
@@ -1848,17 +1991,37 @@ function nadeBrain(p, b, r, now, api, seeing) {
     const d = Math.hypot(ex - p.x, ez - p.z);
     if (d > 8 && d < 25) {
       const slot = want(['frag', 'molotov', 'stun']);
-      if (slot) pick = { slot, target: [ex, ey || 0, ez] };
-      if (pick && p.loadout[slot] === 'stun' && !flashOk(r, p, pick.target, now)) pick = null;
+      const t = [ex, ey || 0, ez];
+      pick = slot && kindOf(slot) === 'stun' ? (flashOk(r, p, t, now, 'stun') ? { slot, target: t } : null) : hurtPick(slot, t);
     }
+  }
+  if (!pick && !seeing && bomb && !planted && r.phaseUntil - now < 25000 && b.lateNade !== r.round) {
+    // 回合快結束還沒用完：進攻方在包點附近就往包點丟（閃光、煙），防守方往看到敵人的入口丟火／手雷
+    if (attack && plan?.site) {
+      const st = map.sites.find((s) => s.id === plan.site);
+      if (Math.hypot(st.c[0] - p.x, st.c[1] - p.z) < 26) {
+        const slot = want(['flash', 'stun', 'smoke']);
+        const h = map.holds[plan.site][p.id % map.holds[plan.site].length];
+        pick = slot && kindOf(slot) === 'smoke' ? { slot, target: [h[0], h[2] || 0, h[1]] } : flashTo(slot, plan.site, [st.c[0], 0, st.c[1]]);
+      }
+    } else if (!attack && map.entries[b.role]) {
+      const S = map.sites.find((s) => s.id === b.role);
+      const sight = S && teamSeenNear(r, p.team, S.c[0], S.c[1], 35, 6000, now).pop();
+      if (sight) {
+        const ent = map.entries[b.role].reduce((a, e) => (Math.hypot(e[0] - sight.x, e[1] - sight.z) < Math.hypot(a[0] - sight.x, a[1] - sight.z) ? e : a));
+        const d = Math.hypot(ent[0] - p.x, ent[1] - p.z);
+        if (d > 8 && d < 26) pick = hurtPick(want(['molotov', 'frag']), [ent[0], 0, ent[1]]);
+      }
+    }
+    if (pick) b.lateNade = r.round;
   }
   if (!pick) return null;
   const sol = solveThrow(map.boxes, eye, pick.target, p.loadout[pick.slot]);
   b.nadeCd = now + 2500;
-  if (!sol || sol.err > 6) return null;
+  if (!sol || sol.err > (['flash', 'molotov'].includes(p.loadout[pick.slot]) ? 3.5 : 6)) return null; // 閃光、火焰彈要丟得比較準才有用
   if (r.botPlan && ['flash', 'stun'].includes(p.loadout[pick.slot])) (r.botPlan.flashAt ||= [0, 0])[p.team] = now;
   api.switchTo(p, pick.slot);
-  b.throwing = { slot: pick.slot, d: sol.d, far: sol.far, yaw: sol.yaw, pitch: sol.pitch, at: now };
+  b.throwing = { slot: pick.slot, d: sol.d, far: sol.far, yaw: sol.yaw, pitch: sol.pitch, at: now, face: pick.face };
   return b.throwing;
 }
 
@@ -1875,9 +2038,42 @@ function intel(r, q, now) {
   const plan = r.botPlan;
   if (!plan || q.team !== r.attackTeam) return;
   const carrier = !!(r.bomb && r.bomb.state === 'carried' && r.bomb.carrier === q.id);
-  (plan.intel ||= new Map()).set(q.id, { x: q.x, z: q.z, at: now, carrier });
+  const I = (plan.intel ||= new Map()), old = I.get(q.id);
+  // 記住上一次看到的位置（至少隔 0.5 秒），用來判斷往哪邊走
+  const prev = old && now - old.at > 500 ? { px: old.x, pz: old.z, pat: old.at } : old ? { px: old.px, pz: old.pz, pat: old.pat } : {};
+  I.set(q.id, { x: q.x, z: q.z, at: now, carrier, ...prev });
   for (const s of MAP.get(r.rules.map).sites || []) {
-    if (Math.hypot(q.x - s.c[0], q.z - s.c[1]) < 30) { plan.alert = s.id; plan.alertAt = now; }
+    if (Math.hypot(q.x - s.c[0], q.z - s.c[1]) < 30) { plan.alert = s.id; plan.alertAt = now; plan.alertSoft = false; }
+  }
+  predictPush(r, now);
+}
+// 中路看到一大群人（3 個以上）：還沒到任何包點也要猜他們要打哪邊、提早轉過去
+// （以前只有在包點 30 公尺內看到人才會轉，大地圖的中路離包點很遠：中路死了兩個人、看到四個人，包點的人還是不動）
+function predictPush(r, now) {
+  const plan = r.botPlan;
+  if (now - (plan.pushAt || 0) < 400) return;
+  plan.pushAt = now;
+  if (plan.alert && !plan.alertSoft && now - plan.alertAt < 8000) return; // 包點已經有確定的情報
+  if (r.bomb && r.bomb.state === 'planted') return;
+  const sites = MAP.get(r.rules.map).sites || [];
+  if (sites.length < 2) return;
+  const recent = [...plan.intel.values()].filter((e) => now - e.at < 10000);
+  if (recent.length < 3) return;
+  const cx = recent.reduce((a, e) => a + e.x, 0) / recent.length, cz = recent.reduce((a, e) => a + e.z, 0) / recent.length;
+  // 他們往哪邊移動（有前後兩次位置的人平均）
+  let hx = 0, hz = 0;
+  for (const e of recent) if (e.pat && e.at - e.pat < 5000) { const d = Math.hypot(e.x - e.px, e.z - e.pz); if (d > 1) { hx += (e.x - e.px) / d; hz += (e.z - e.pz) / d; } }
+  const hl = Math.hypot(hx, hz), moving = hl > 0.8;
+  const score = (s) => { const dx = s.c[0] - cx, dz = s.c[1] - cz, d = Math.hypot(dx, dz) || 1; return d - (moving ? 25 * (dx * hx + dz * hz) / d / hl : 0); };
+  const ranked = [...sites].sort((a, b) => score(a) - score(b));
+  if (score(ranked[1]) - score(ranked[0]) < 12) return; // 看不出來要打哪邊（例如站在中間不動）：先不轉
+  const site = ranked[0].id;
+  if (plan.alert === site && now - plan.alertAt < 3000) return;
+  const fresh = plan.alert !== site || now - plan.alertAt > 20000;
+  plan.alert = site; plan.alertAt = now; plan.alertSoft = true;
+  if (fresh) {
+    const def = [...r.players.values()].find((q) => q.alive && q.bot && q.team !== r.attackTeam);
+    if (def) radio(r, def, 'push', `看到 ${recent.length} 個人往 ${site} 點走，轉過去！`, now);
   }
 }
 // 某個包點附近最近 12 秒看到幾個敵人、拿炸彈的人在不在那邊

@@ -908,6 +908,44 @@ function toast(text) {
   clearTimeout(toastTimer);
   toastTimer = setTimeout(() => el.classList.remove('show'), 1400);
 }
+// 傷害報告：這條命打了誰（綠）、被誰打了（紅），幾下、多少傷害
+let dmgRepTimer = 0;
+function showDmgReport(m) {
+  const rows = new Map();
+  for (const [id, d, n] of m.out || []) rows.set(id, { out: [d, n] });
+  for (const [id, d, n] of m.in || []) rows.set(id, { ...(rows.get(id) || {}), in: [d, n] });
+  const box = $('dmgRep');
+  box.replaceChildren();
+  const t = document.createElement('div'); t.className = 'dr-t'; t.textContent = '傷害報告'; box.append(t);
+  if (!rows.size) {
+    const p = document.createElement('div'); p.className = 'dim'; p.textContent = '這條命沒有打到任何人，也沒被人打到'; box.append(p);
+  } else {
+    const tb = document.createElement('table');
+    const head = tb.insertRow();
+    for (const [txt, cls] of [['', ''], ['你打他', 'out'], ['他打你', 'in']]) { const c = head.insertCell(); c.textContent = txt; c.className = cls + ' dim'; }
+    // 殺你的人排第一，其他照你打的傷害排
+    const list = [...rows].sort((a, b) => (b[0] === m.k) - (a[0] === m.k) || (b[1].out?.[0] || 0) - (a[1].out?.[0] || 0));
+    for (const [id, e] of list) {
+      const tr = tb.insertRow();
+      const n = tr.insertCell(); n.className = 'n'; n.textContent = (id === m.k ? '💀 ' : '') + nameOf(id); n.style.color = colorOf(id);
+      const o = tr.insertCell(); o.className = e.out ? 'out' : 'dim out'; o.textContent = e.out ? `${e.out[0]}（${e.out[1]} 下）` : '—';
+      const i = tr.insertCell(); i.className = e.in ? 'in' : 'dim in'; i.textContent = e.in ? `${e.in[0]}（${e.in[1]} 下）` : '—';
+    }
+    box.append(tb);
+    // 差一點就打死：提示一下
+    const close = list.find(([, e]) => e.out && e.out[0] >= 70 && e.out[0] < 100);
+    if (close) { const h = document.createElement('div'); h.className = 'hint'; h.textContent = `差一點：${nameOf(close[0])} 只剩大約 ${100 - close[1].out[0]} 血`; box.append(h); }
+  }
+  box.classList.remove('hidden');
+  document.body.classList.add('dmgrep-on');
+  clearTimeout(dmgRepTimer);
+  dmgRepTimer = setTimeout(hideDmgReport, 7000);
+}
+function hideDmgReport() {
+  clearTimeout(dmgRepTimer);
+  $('dmgRep').classList.add('hidden');
+  document.body.classList.remove('dmgrep-on');
+}
 function nameOf(id) { return roster.get(id)?.name ?? '?'; }
 function colorOf(id) { return '#' + (roster.get(id)?.color ?? 0xffffff).toString(16).padStart(6, '0'); }
 function teamCss(id) { return MAP.teams[roster.get(id)?.team ?? 0].css; }
@@ -1332,7 +1370,8 @@ function exitMatch() {
   for (const k in keys) keys[k] = false;
   for (const id of [...remotes.keys()]) removeRemote(id);
   kitOpen = false;
-  for (const id of ['hud', 'touch', 'paused', 'settings', 'results', 'rotate', 'death', 'scoreboard', 'spectate', 'kitPick', 'kitChip', 'swapPop']) $(id).classList.add('hidden');
+  hideDmgReport();
+  for (const id of ['hud', 'touch', 'paused', 'settings', 'results', 'rotate', 'death', 'dmgRep', 'scoreboard', 'spectate', 'kitPick', 'kitChip', 'swapPop']) $(id).classList.add('hidden');
   if (document.pointerLockElement) document.exitPointerLock();
   setWorld('arena', true);
   title.visible = true;
@@ -2050,6 +2089,7 @@ function handle(m) {
         }
         $('death').classList.add('hidden');
         $('spectate').classList.add('hidden');
+        hideDmgReport();
         updateHp(); updateAmmo();
       } else {
         const r = remotes.get(m.id);
@@ -2362,6 +2402,9 @@ function handle(m) {
       updateHp();
       showDamage();
       beep(160, 0.12, 0.15, 'sawtooth');
+      break;
+    case 'dmgrep':
+      showDmgReport(m);
       break;
     case 'kill': {
       const k = roster.get(m.killer), v = roster.get(m.victim);

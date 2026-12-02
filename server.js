@@ -550,6 +550,7 @@ function envDamage(r, q, dmg, weapon, attackerId, now) {
   if (q.hp > 0) return;
   q.alive = false;
   q.deaths += 1;
+  sendDmgReport(q, attackerId || 0);
   if (isComp(r)) compDeath(r, q);
   if (a && a === q) { /* 自殺 */ }
   if (r.mode === 'tdm') q.respawnAt = now + RESPAWN_MS;
@@ -1135,6 +1136,7 @@ function spawnAt(p, s, protect) {
   p.pitch = 0;
   p.hp = 100;
   p.dmgLog = new Map(); // 這條命被誰打了多少（算助攻用）
+  p.dmgOut = new Map(); p.dmgIn = new Map(); // 傷害報告（這條命）
   p.alive = true;
   p.respawnAt = 0;
   // 爆破模式：自選套裝裡另一方專用的槍換成這一方對應的那把（AK-47 ⇄ M4A4…）
@@ -1517,13 +1519,16 @@ function handleThrow(p, msg) {
   r.nades.push({ nid, kind, owner: p.id, team: p.team, detAt: now + sim.t * 1000, pos: sim.pts[sim.pts.length - 1], end: sim.end });
   toRoom(r, { t: 'nade', nid, id: p.id, kind, o: L.o.map((v) => +v.toFixed(3)), v: L.v.map((v) => +v.toFixed(3)) });
   recEvent(r, { k: 'nade', id: p.id, kind });
+  r.stats?.thrown?.(p, kind); // 模擬統計用（正式遊戲沒有 r.stats）
   for (const q of r.players.values()) if (q.bot && q.team !== p.team) BOT.hear(q, p, now);
 }
 function los(r, a, b) { return !segmentBlocked(a, b, mapOf(r).boxes); }
 function nadeDamage(r, owner, ownerId, q, dmg, weapon, now) {
   if (owner && owner !== q && owner.team === q.team && weapon === 'frag') return; // 手榴彈不炸隊友
-  if (owner && owner !== q && owner.team !== q.team) return applyDamage(owner, q, dmg, false, weapon, now);
-  envDamage(r, q, dmg, weapon, ownerId, now); // 自己、或火焰彈燒到隊友
+  const hp0 = q.hp;
+  if (owner && owner !== q && owner.team !== q.team) applyDamage(owner, q, dmg, false, weapon, now);
+  else envDamage(r, q, dmg, weapon, ownerId, now); // 自己、或火焰彈燒到隊友
+  r.stats?.nadeHit?.(owner, q, weapon, hp0 - Math.max(0, q.hp), !q.alive);
 }
 function detonate(r, n, now) {
   const cfg = NADE.NADES[n.kind];
@@ -1546,6 +1551,7 @@ function detonate(r, n, now) {
       if (!q.alive || !q.bot) continue;
       const ms = flashMs(r, q, x, y, z);
       if (ms > 0) q.bot.blindUntil = now + ms;
+      if (ms > 0) r.stats?.flashed?.(owner, q, ms);
     }
   } else if (n.kind === 'smoke') {
     const sm = { id: n.nid, x, y: Math.max(0, y - 0.1), z, at: now };
@@ -1569,6 +1575,7 @@ function detonate(r, n, now) {
       const ms = Math.round(cfg.ms * (1 - (d / cfg.radius) * 0.5));
       send(q.ws, { t: 'stunned', ms });
       if (q.bot) q.bot.stunUntil = now + ms;
+      r.stats?.stunned?.(owner, q, ms);
     }
   }
   toRoom(r, ev);
@@ -1636,6 +1643,9 @@ function applyDamage(p, target, dmg, headshot, weapon, now, extra = {}) {
     const e = log.get(p.id) || [];
     e.push([now, Math.min(dmg, target.hp)]);
     log.set(p.id, e);
+    // 傷害報告：這條命打了誰、被誰打了多少（死掉時給自己看）
+    const real = Math.min(dmg, target.hp);
+    if (real > 0) { tally(p, 'dmgOut', target.id, real); tally(target, 'dmgIn', p.id, real); }
   }
   target.hp = Math.max(0, target.hp - dmg);
   send(p.ws, { t: 'hit', id: target.id, head: headshot, kill: target.hp <= 0, ar: hadArmor ? 1 : undefined });
@@ -1648,6 +1658,7 @@ function applyDamage(p, target, dmg, headshot, weapon, now, extra = {}) {
   target.alive = false;
   target.deaths += 1;
   p.kills += 1;
+  sendDmgReport(target, p.id);
   const assists = giveAssists(r, p, target, now);
   if (isComp(r)) {
     compDeath(r, target);
@@ -1687,6 +1698,17 @@ function applyDamage(p, target, dmg, headshot, weapon, now, extra = {}) {
   }
   if (r.mode === 'tdm' && r.score[p.team] >= r.rules.scoreLimit) endMatch(r, p.team);
   else checkTeams(r);
+}
+function tally(o, key, id, d) {
+  const m = (o[key] ||= new Map()), e = m.get(id) || { d: 0, n: 0 };
+  e.d += d; e.n++;
+  m.set(id, e);
+}
+// 死掉時：這條命打了誰幾下、多少傷害；被誰打了多少（機器人不用）
+function sendDmgReport(q, killerId) {
+  if (q.bot) return;
+  const list = (m) => [...(m || new Map())].map(([id, e]) => [id, Math.round(e.d), e.n]);
+  send(q.ws, { t: 'dmgrep', k: killerId, out: list(q.dmgOut), in: list(q.dmgIn) });
 }
 // 助攻：被隊友擊殺前，對他打了 40 以上傷害（回合制看這條命，死鬥只算最近 15 秒）；生化模式沒有助攻
 const ASSIST = { dmg: 40, tdmMs: 15000, money: 100 };

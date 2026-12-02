@@ -1014,3 +1014,21 @@ body.touch #radar { top: max(100px, calc(env(safe-area-inset-top) + 92px)); }
 body.radar-on #kitChip { left: calc(max(10px, env(safe-area-inset-left)) + var(--rad, 0px) + 10px); }
 body.radar-on #radio { top: max(34%, calc(var(--rad, 0px) + 22px)); }
 body.radar-on.touch #radio { top: calc(max(100px, calc(env(safe-area-inset-top) + 92px)) + var(--rad, 0px) + 10px); }
+
+/* 死掉時的傷害報告（畫面下方中間，幾秒後淡掉） */
+#dmgRep { position: absolute; left: max(10px, env(safe-area-inset-left)); top: max(10px, env(safe-area-inset-top)); z-index: 7; pointer-events: none;
+  background: rgba(7, 4, 24, 0.82); border: 1px solid rgba(0, 229, 255, 0.35); border-radius: 8px; padding: 8px 12px; font-size: 14px; min-width: 260px; }
+#dmgRep.hidden { display: none; }
+#dmgRep .dr-t { font-weight: 800; color: var(--cyan); margin-bottom: 4px; letter-spacing: 0.05em; }
+#dmgRep table { border-collapse: collapse; width: 100%; }
+#dmgRep td { padding: 2px 6px; white-space: nowrap; }
+#dmgRep td.n { max-width: 9em; overflow: hidden; text-overflow: ellipsis; }
+#dmgRep .out { color: #7dffb0; text-align: right; }
+#dmgRep .in { color: #ff8a9a; text-align: right; }
+#dmgRep .dim { color: #6f7a90; }
+#dmgRep .hint { margin-top: 4px; font-size: 12px; color: #9aa7bf; }
+body.touch #dmgRep { top: max(100px, calc(env(safe-area-inset-top) + 92px)); }
+@media (max-height: 520px) { #dmgRep { font-size: 12px; padding: 5px 8px; min-width: 210px; } #dmgRep td { padding: 1px 5px; } }
+/* 傷害報告出現時，暫時把小地圖和無線電藏起來（同一個位置） */
+body.dmgrep-on #radar { visibility: hidden; }
+body.dmgrep-on #radio { display: none; }
