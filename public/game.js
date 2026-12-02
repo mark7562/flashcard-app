@@ -400,7 +400,7 @@ function shoot(now) {
   camDir.addScaledVector(camRight, Math.tan(ox)).addScaledVector(camUp, Math.tan(oy)).normalize();
   const origin = new THREE.Vector3(me.x, me.y + EYE, me.z);
   const seed = (Math.random() * 2147483647) | 0;
-  const hip = !!w.hipCone && !full; // 狙擊槍沒開鏡：子彈落在大圈圈裡
+  const hip = !!w.hipCone && (!full || !me.onGround); // 狙擊槍沒開鏡（或人在空中）：子彈落在大圈圈裡
   const d = camDir.toArray().map((v) => +v.toFixed(4));
   send({ t: 'shoot', d, o: origin.toArray().map((v) => +v.toFixed(3)), s: seed, h: hip ? 1 : 0, a: full ? 1 : 0, m: +mk.toFixed(2) });
 
@@ -437,7 +437,7 @@ function moveFactor(w) {
 function spreadParts(w) {
   const sp = me.onGround ? w.spread[0] + (w.spread[1] - w.spread[0]) * moveFactor(w) : w.spread[2];
   let k = 1;
-  if (w.ads) k *= 1 + (w.ads.spread - 1) * me.adsK;
+  if (w.ads && me.onGround) k *= 1 + (w.ads.spread - 1) * me.adsK; // 空中：開鏡也不會變準
   // 輕機槍：站穩連射，越打越準
   if (w.settle && me.onGround && moveFactor(w) < 0.2 && performance.now() - me.lastShot < w.fireMs * 2.5) k *= Math.max(w.settle.min, 1 - w.settle.per * (me.spray || 0));
   return [sp * k, me.recoil * k];
@@ -568,10 +568,10 @@ function aimPress(down) {
   if (down) me.adsToggled = !me.adsToggled;
 }
 function adsWanted() { return settings.adsMode === 'hold' ? me.adsHeld : me.adsToggled; }
-// 能不能瞄準：跳起來、換彈、拔槍、拉栓的時候不行
+// 能不能瞄準：換彈、拔槍、拉栓的時候不行（空中可以開鏡，但空中開槍照空中的散布算，見 spreadParts）
 function adsAllowed(now) {
   const w = curW();
-  return !!w.ads && me.alive && me.onGround && !me.reloadEnd && now >= me.drawEnd && !(w.bolt && views.cycling);
+  return !!w.ads && me.alive && !me.reloadEnd && now >= me.drawEnd && !(w.bolt && views.cycling);
 }
 let lastAdsSent = false;
 function updateAds(dt, now) {

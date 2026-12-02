@@ -3,6 +3,8 @@
 const MAP = require('./public/map.js');
 const { segmentBlocked, rayBox } = require('./geom.js');
 const WPN = require('./public/weapons.js');
+const AIM_FAR = 18; // 瞄準誤差在這個距離以外不再變大（公尺）
+const REACT_FAR = 25; // 反應時間隨距離變慢，最多算到這個距離
 const NADE = require('./public/nades.js');
 const { WEAPONS } = WPN;
 
@@ -13,7 +15,7 @@ const { WEAPONS } = WPN;
 // reactPerM：距離每多 1 公尺，反應再慢幾毫秒  spray：連射時每發多散多少（倍率）
 // 視野跟玩家一樣：沒被牆或煙擋住就看得到（沒有距離限制），fov：前方左右各幾弧度（玩家大約 0.96）
 // notice：遠處（25 公尺外）每多 1 公尺要多看幾毫秒才會注意到（站著不動的人更難發現）
-// error 會隨距離變大（每 rangeFalloff 公尺多一倍誤差）
+// error：手的瞄準誤差（角度）。近距離隨距離變大一點，超過 AIM_FAR 公尺就固定（遠處目標變小，自然就比較難打中，跟真人一樣）
 // knife：敵人貼很近時拔刀的機率  pistol：主武器打完會不會切手槍（不然就原地換彈）
 // spot：巡邏時去搶戰術位置（高台、掩體）的機率  guardMs：守點多久  jumpy：閃躲時順便跳的機率
 // 每種槍的舒適距離（公尺）：超出這個距離（再多 25%）就不跟人站著對槍——先找掩體、或繞近再打
@@ -719,7 +721,7 @@ function think(p, r, now, dt, api) {
       const preAim = Math.abs(angleDiff(yawTo(seen.x - p.x, seen.z - p.z), p.yaw)) < 0.35 && (b.moveK || 0) < 0.2 ? 0.5 : 1;
       // 敵人在越後面（要轉越多），反應越慢；背後的人不會被瞬間轉身秒掉
       const turnNeed = Math.abs(angleDiff(yawTo(seen.x - p.x, seen.z - p.z), p.yaw));
-      b.reactAt = now + (again ? rand(c.react[0], c.react[1]) * 0.25 : (rand(c.react[0], c.react[1]) + bestD * c.reactPerM) * preAim * (busy ? 0.55 : 1) + turnNeed * (c.reactPerRad || 0)) * (r.z ? 0.7 : 1);
+      b.reactAt = now + (again ? rand(c.react[0], c.react[1]) * 0.25 : (rand(c.react[0], c.react[1]) + Math.min(bestD, REACT_FAR) * c.reactPerM) * preAim * (busy ? 0.55 : 1) + turnNeed * (c.reactPerRad || 0)) * (r.z ? 0.7 : 1);
       if (!again) {
         // 轉身甩過去會稍微甩過頭（往轉的方向偏一點），再慢慢修回來
         const dir = Math.sign(angleDiff(yawTo(seen.x - p.x, seen.z - p.z), p.yaw));
@@ -874,10 +876,11 @@ function think(p, r, now, dt, api) {
       && !(b.burstStop && (b.moveK || 0) > 0.25 && !b.peek && b.ground)) {
       // 急停的人還在跑：這一格先不開槍，等停下來（下一格）再開
       // 瞄準失誤：距離越遠越不準；連射越久越散（槍本身的散布另外算，跟玩家同一套）
-      let err = c.error * (0.6 + dist / c.rangeFalloff); // 連射越打越散改成下面跟玩家一樣的後座力
+      const aimD = Math.min(dist, AIM_FAR); // 誤差角度不再無限隨距離變大
+      let err = c.error * (0.6 + aimD / c.rangeFalloff); // 連射越打越散改成下面跟玩家一樣的後座力
       // 開鏡：子彈幾乎就落在準心上（觀戰看到準心在人身上就會打中）；
       // 失誤改成「準心還沒對好就開槍」（看得到的偏差），開鏡後也要多瞄一下
-      if (scopeGun) err = c.error * (W.bolt ? 0.3 : 0.42) * (0.5 + dist / (c.rangeFalloff * 3)); // 半自動狙擊連發快，準度給低一點
+      if (scopeGun) err = c.error * (W.bolt ? 0.3 : 0.42) * (0.5 + aimD / (c.rangeFalloff * 3)); // 半自動狙擊連發快，準度給低一點
       if ((b.stunUntil || 0) > now) err *= 2.5; // 被震撼彈震到：很難瞄
       if (seenPart) err *= 1.8; // 只露出手或腳：目標很小，比較打不準
       err *= 1 + 0.7 * Math.max(0, 1 - (now - (b.acqAt || 0)) / 450); // 剛轉過來的前幾發還沒穩
@@ -1167,6 +1170,29 @@ function coverNear(boxes, x, z, y) {
   }
   return false;
 }
+// 下包後的躲藏點：炸彈周圍 4～20 公尺、看得到炸彈、旁邊有掩體（每回合隨機重抽，順序打亂）
+const POST_GAP = 6; // 隊友之間至少隔幾公尺
+function postSpots(r, nav, bomb, st) {
+  const plan = r.botPlan;
+  if (plan.postPool && plan.postPoolRound === r.round) return plan.postPool;
+  const boxes = nav.map.boxes, bEye = [bomb.x, bomb.y + 0.6, bomb.z];
+  const out = [];
+  for (let i = 0; i < 700 && out.length < 40; i++) {
+    const a = Math.random() * Math.PI * 2, d = rand(4, 20);
+    const x = bomb.x + Math.cos(a) * d, z = bomb.z + Math.sin(a) * d;
+    const k = nav.cellOf(x, z);
+    if (!nav.ok[k] || !nav.reach[k] || nav.edge[k]) continue;
+    const y = nav.h[k];
+    if (Math.abs(y - bomb.y) > 3 || !coverNear(boxes, x, z, y)) continue;
+    if (segmentBlocked([x, y + 1.6, z], bEye, boxes)) continue;
+    if (out.some(([ox, oz]) => Math.hypot(ox - x, oz - z) < 2.5)) continue;
+    out.push([+x.toFixed(2), +z.toFixed(2)]);
+  }
+  for (const pt of nav.map.post[st.id] || []) if (Math.random() < 0.4) out.push(pt); // 原本手挑的點偶爾也會用
+  for (let i = out.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [out[i], out[j]] = [out[j], out[i]]; }
+  plan.postPoolRound = r.round; plan.postPool = out;
+  return out;
+}
 function defPositions(nav) {
   const map = nav.map;
   if (map._defPos) return map._defPos;
@@ -1350,15 +1376,23 @@ function bombObjective(p, b, r, nav, now) {
         // 點外的位置要看得到炸彈（不然有人拆包也不知道）
         const bEye = [bomb.x, bomb.y + 0.5, bomb.z];
         const fwv = fw.filter((f) => !segmentBlocked([f[0], bomb.y + 1.6, f[1]], bEye, map.boxes));
-        if (off && fwv.length) {
-          const f = fwv[Math.floor(Math.random() * fwv.length)];
+        // 隊友已經挑好的位置：至少隔 POST_GAP 公尺，不要擠在一起
+        const taken = plan.postTaken && plan.postRound === r.round ? plan.postTaken : (plan.postRound = r.round, plan.postTaken = []);
+        const free = (x, z) => !taken.some(([tx, tz]) => Math.hypot(tx - x, tz - z) < POST_GAP);
+        const offs = fwv.filter((f) => free(f[0], f[1]));
+        if (off && offs.length) {
+          const f = offs[Math.floor(Math.random() * offs.length)];
           b.postPt = [f[0], f[1]];
           b.postLook = [bomb.x, bomb.z]; // 在外面盯著炸彈：誰去拆就打誰
         } else {
-          const list = map.post[bomb.site];
-          b.postPt = list[Math.floor(Math.random() * list.length)];
+          // 每回合在炸彈周圍重新找：看得到炸彈、旁邊有掩體的位置（不是固定那幾個點，背不起來）
+          const pool = postSpots(r, nav, bomb, s);
+          const ok = pool.filter((c) => free(c[0], c[1]));
+          const pick = ok.length ? ok[Math.floor(Math.random() * Math.min(ok.length, 6))] : map.post[bomb.site][Math.floor(Math.random() * map.post[bomb.site].length)];
+          b.postPt = [pick[0], pick[1]];
           b.postLook = map.retakeFrom[bomb.site][Math.floor(Math.random() * map.retakeFrom[bomb.site].length)];
         }
+        taken.push(b.postPt);
       }
       // 快爆炸了：跑遠一點，不要被自己的炸彈炸到
       const left0 = (bomb.explodeAt || r.phaseUntil) - now;
