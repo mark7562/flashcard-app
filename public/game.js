@@ -1248,7 +1248,7 @@ function itemLine(id) {
   else if (info.desc) parts.push(info.desc);
   return parts.join(' · ');
 }
-const BUY_HINT = () => `點一下購買 · 這回合買的可以按「↩ 賣回」原價退 · 錢不夠可以按「🙏」請隊友幫買${IS_TOUCH ? '' : ` · ${keyLabel('kit')} 關閉`}`;
+const BUY_HINT = () => `點一下購買 · 這回合買的可以按「↩ 賣回」原價退 · 按「🙏」可以請隊友幫買${IS_TOUCH ? '' : ` · ${keyLabel('kit')} 關閉`}`;
 function renderBuy() {
   if (!buyOpen) return;
   $('bmMoney').textContent = fmt$(me.money);
@@ -1276,7 +1276,7 @@ function renderBuy() {
         sell.addEventListener('click', (e) => { e.stopPropagation(); send({ t: 'sell', w: id }); uiClick(); });
         el.append(sell);
       }
-      if (st.poor && !st.own && !st.no) {
+      if (!st.own && !st.no) { // 錢夠也可以請隊友幫買
         const ask = document.createElement('button');
         ask.className = 'ask' + (myReq === id ? ' on' : '');
         ask.textContent = myReq === id ? '已請求' : '🙏';

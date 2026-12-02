@@ -843,15 +843,20 @@ function think(p, r, now, dt, api) {
       const hurtNow = now - (b.hurtAt || 0) < 1500;
       // 爆破模式守點的防守方：不離開位置，等對方走近再打（被打了才還手）
       const holder = WPN.isBombMode(r.mode) && p.team !== r.attackTeam && r.bomb?.state !== 'planted';
-      if (holder) { if (!hurtNow) holdFire = true; }
+      // 等太久（2 秒）、對方朝我這邊看、或不算太遠（2 倍以內）就開槍：不要眼睜睜看著一群人走過去
+      if (b.holdTgt !== tgt.id || now - (b.holdLast || 0) > 3000) { b.holdTgt = tgt.id; b.holdSince = now; }
+      b.holdLast = now;
+      const facing = Math.abs(angleDiff(tgt.yaw ?? 0, yawTo(p.x - tgt.x, p.z - tgt.z))) < 0.35;
+      const waited = now - b.holdSince > 2000;
+      if (holder) { if (!hurtNow && !waited && !facing && dist > comf * 2) holdFire = true; }
       else if (now - (b.avoidAt || 0) > 8000) {
         const cover = findCover(p, r.players.get(tgt.id) || tgt, nav);
         if (cover) {
           b.avoidAt = now; b.state = 'retreat'; b.holdUntil = 0;
           setGoal(p, b, nav, cover[0], cover[1]);
         }
-      } else if (!hurtNow) {
-        holdFire = true; // 繞近：先不開槍暴露位置
+      } else if (!hurtNow && !waited && !facing) {
+        holdFire = true; // 繞近：先不開槍暴露位置（最多 2 秒，對方看過來就打）
         if (!b.path || now >= (b.repathAt || 0)) { setGoal(p, b, nav, tgt.x, tgt.z); b.repathAt = now + 700; }
         b.closing = true;
       }

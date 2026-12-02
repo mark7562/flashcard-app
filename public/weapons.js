@@ -34,7 +34,7 @@
       desc: '射速最快、跑得快，近距離很兇；20 公尺外傷害掉很多',
     },
     shotgun: {
-      id: 'shotgun', slot: 'primary', name: 'M87 泵動霰彈', short: 'M87', side: 'def', icon: '🔫',
+      id: 'shotgun', slot: 'primary', name: 'M87 泵動霰彈', short: 'M87', side: 'def', icon: '💥',
       mag: 6, fireMs: 850, reloadMs: 0, body: 17, head: 26, speed: 1,
       spread: [0, 0, 0], recoil: 0.5, kick: 0.03, falloff: [7, 22, 0.3],
       pen: 0.5,
@@ -123,7 +123,7 @@
       desc: '全自動手槍，射速超快但很散；近距離救命用',
     },
     revolver: {
-      id: 'revolver', slot: 'secondary', name: '.357 左輪', short: '左輪', icon: '🤠',
+      id: 'revolver', slot: 'secondary', name: '.357 左輪', short: '左輪', icon: '🔫',
       mag: 6, fireMs: 390, reloadMs: 2300, reloadEmptyMs: 2300, body: 45, head: 105, speed: 1.05,
       spread: [0.0018, 0.05, 0.1], recoil: 0.8, kick: 0.065, falloff: [30, 60, 0.9],
       pen: 0.85,
@@ -237,7 +237,7 @@
       desc: '生化英雄限定：發光長刀，扇形範圍砍到好幾隻殭屍並擊退；重擊蓄力後一刀 520（都再乘上最高等級加成）',
     },
     // 投擲物（爆破模式限定）：每回合各一顆；數值在 nades.js
-    frag: { id: 'frag', slot: 'throw', name: '手榴彈', short: '手榴彈', icon: '💣', nade: true, speed: 1.05, desc: '1.6 秒後爆炸，範圍 6.5 公尺、最多 100 傷害；會炸到自己，不會炸到隊友；可以暫時炸開煙霧' },
+    frag: { id: 'frag', slot: 'throw', name: '手榴彈', short: '手榴彈', icon: '🧨', nade: true, speed: 1.05, desc: '1.6 秒後爆炸，範圍 6.5 公尺、最多 100 傷害；會炸到自己，不會炸到隊友；可以暫時炸開煙霧' },
     flash: { id: 'flash', slot: 'throw', name: '閃光彈', short: '閃光彈', icon: '✨', nade: true, speed: 1.05, desc: '1.4 秒後爆開，看著它的人白畫面約 3 秒（側面 1.5 秒）；自己也會被閃' },
     smoke: { id: 'smoke', slot: 'throw', name: '煙霧彈', short: '煙霧彈', icon: '💨', nade: true, speed: 1.05, desc: '停下來後冒出半徑 4.5 公尺的濃煙，維持 15 秒；會蓋掉火焰' },
     molotov: { id: 'molotov', slot: 'throw', name: '火焰彈', short: '火焰彈', icon: '🔥', nade: true, speed: 1.05, desc: '碰到地面就燒起來，半徑 3 公尺、7 秒，每秒約 32 傷害；隊友和自己也會被燒；被煙霧蓋掉' },

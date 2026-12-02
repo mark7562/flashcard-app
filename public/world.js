@@ -94,7 +94,7 @@ function faces(b) {
   ];
 }
 const dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
-function mergeBoxes(list, tile, colorOf) {
+function mergeBoxes(list, tile, colorOf, fit = false) {
   const pos = [], nor = [], uv = [], col = [];
   const tmp = new THREE.Color();
   list.forEach((b, i) => {
@@ -103,11 +103,19 @@ function mergeBoxes(list, tile, colorOf) {
       if (n[1] === -1 && b.min[1] <= 0.001) continue; // 貼地的底面看不到
       // 側面稍微暗一點、頂面亮一點，輪廓比較清楚
       const shade = n[1] > 0 ? 1.06 : n[1] < 0 ? 0.7 : 1;
+      // fit：每一面剛好貼滿整數格（箱子的木框不會被切一半）
+      let r0 = 0, u0 = 0, ru = 1 / tile, uu = 1 / tile;
+      if (fit) {
+        const rs = q.map((p) => dot(p, right)), us = q.map((p) => dot(p, up));
+        r0 = Math.min(...rs); u0 = Math.min(...us);
+        const w = Math.max(...rs) - r0, h = Math.max(...us) - u0;
+        ru = Math.max(1, Math.round(w / tile)) / (w || 1); uu = Math.max(1, Math.round(h / tile)) / (h || 1);
+      }
       for (const k of [0, 1, 2, 0, 2, 3]) {
         const p = q[k];
         pos.push(p[0], p[1], p[2]);
         nor.push(n[0], n[1], n[2]);
-        uv.push(dot(p, right) / tile, dot(p, up) / tile);
+        uv.push((dot(p, right) - r0) * ru, (dot(p, up) - u0) * uu);
         col.push(tmp.r * shade, tmp.g * shade, tmp.b * shade);
       }
     }
@@ -359,7 +367,7 @@ export function createWorld(scene) {
       const geo = mergeBoxes(list, tx ? tx.tile : 1, (b, i, out) => {
         out.setHex(b.c);
         if (tx) out.multiplyScalar(1.15 + (((i * 7919) % 13) / 13 - 0.5) * 0.12); // 每個方塊顏色稍微不同
-      });
+      }, k === 'crate');
       const mat = new THREE.MeshStandardMaterial({ vertexColors: true, map: tx ? tx.tex : null, roughness: k === 'metal' ? 0.6 : 0.88, metalness: k === 'metal' ? 0.25 : 0 });
       if (k === 'roof') { mat.emissive.set(map.theme === 'desert' ? 0x4a3826 : 0x2a2f45); mat.emissiveMap = tx.tex; } // 室內天花板（沙漠用暖色）
       const mesh = new THREE.Mesh(geo, mat);

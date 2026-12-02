@@ -1078,7 +1078,11 @@
       if (stand.some(([x, z]) => x > b.min[0] - 0.3 && x < b.max[0] + 0.3 && z > b.min[2] - 0.3 && z < b.max[2] + 0.3)) return false;
       return true;
     });
-    for (const b of pick) b.max = [b.max[0], COVER_H, b.max[2]];
+    for (const b of pick) {
+      b.max = [b.max[0], COVER_H, b.max[2]];
+      // 薄薄一片的木箱（長椅、木欄）加高後貼木箱紋路很怪（像做一半的箱子）：改成矮牆的材質
+      if (b.k === 'crate' && Math.min(b.max[0] - b.min[0], b.max[2] - b.min[2]) < 1.05) b.k = 'concrete';
+    }
     map.raised = pick.length;
   }
   for (const m of Object.values(MAP.maps)) raiseCover(m);
