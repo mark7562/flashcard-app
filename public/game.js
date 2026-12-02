@@ -2316,7 +2316,7 @@ function quickReply(i) {
   send({ t: 'qr', id: qrState.id, q: qrState.q, i });
   hideQR();
 }
-// ---------- 給隊友機器人下指令（爆破模式）：電腦按 Z，手機點 📢 ----------
+// ---------- 給隊友機器人下指令（爆破模式）：電腦按 V（可以在設定改），手機點 📢 ----------
 let cmdOpen = false, cmdTimer = 0;
 function toggleCmd() { if (cmdOpen) closeCmd(); else openCmd(); }
 function openCmd() {
@@ -2325,7 +2325,7 @@ function openCmd() {
   const atk = amAtk();
   const box = $('cmdMenu');
   box.replaceChildren();
-  const h = document.createElement('div'); h.className = 'qrt'; h.textContent = IS_TOUCH ? '給隊友指令' : '給隊友指令（1～8 選，Z 關閉）';
+  const h = document.createElement('div'); h.className = 'qrt'; h.textContent = IS_TOUCH ? '給隊友指令' : `給隊友指令（1～8 選，${String(settings.keys.cmd || '').replace(/^Key|^Digit/, '')} 關閉）`;
   box.append(h);
   QUICK.CMDS.forEach((c, i) => {
     const d = document.createElement('div'); d.className = 'cmdc'; d.dataset.i = i;

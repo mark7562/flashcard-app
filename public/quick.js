@@ -13,7 +13,7 @@
   const QR_ALL = { taunt: true };
   // 機器人收到回覆後回哪一種話（null = 不回）
   const QR_BACK = { praise: 'replyThanks', thank: 'replyThanks', taunt: 'replyTaunt', report: null, good: 'replyPraised' };
-  // 給隊友機器人的指令（電腦按 Z 打開，手機點 📢）
+  // 給隊友機器人的指令（電腦按 V 打開，手機點 📢）
   const CMDS = [
     { id: 'support', text: '來支援我', say: '來支援我！' },
     { id: 'siteA', text: '回防 A', say: 'A 點！' },

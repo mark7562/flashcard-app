@@ -4,7 +4,7 @@ export const IS_TOUCH = matchMedia('(pointer: coarse)').matches || (navigator.ma
 export const DEFAULT_KEYS = {
   forward: 'KeyW', back: 'KeyS', left: 'KeyA', right: 'KeyD',
   jump: 'Space', reload: 'KeyR', fire: 'Mouse0', score: 'Tab',
-  q1: 'Digit1', q2: 'Digit2', q3: 'Digit3', q4: 'Digit4', cmd: 'KeyZ', kit: 'KeyB', heavy: 'Mouse2', inspect: 'KeyF', use: 'KeyE',
+  q1: 'Digit1', q2: 'Digit2', q3: 'Digit3', q4: 'Digit4', cmd: 'KeyV', kit: 'KeyB', heavy: 'Mouse2', inspect: 'KeyF', use: 'KeyE',
   drop: 'KeyG', fund: 'KeyY', // 爆破競賽：丟槍、幫隊友買
   walk: 'ShiftLeft', // 按住慢走：腳步沒有聲音
 };
@@ -46,6 +46,8 @@ function save(key, value) {
 export const settings = load('ba-settings', DEFAULTS);
 settings.keys = { ...DEFAULT_KEYS, ...settings.keys }; // 之後新增的動作也有預設按鍵
 for (const k of ['w1', 'w2', 'w3', 'w4']) delete settings.keys[k]; // v1.65：數字鍵改成快捷回覆，不再用來切武器
+// v1.69：給隊友指令從 Z 改成 V（Z 太難按）；V 沒被其他動作用掉才換
+if (settings.keys.cmd === 'KeyZ' && !Object.values(settings.keys).includes('KeyV')) settings.keys.cmd = 'KeyV';
 settings.xh = { ...DEFAULT_XH, ...(settings.xh || {}) };
 settings.btnSize ||= {}; settings.btnAlpha ||= {};
 const listeners = [];
