@@ -2375,8 +2375,10 @@ export function createViewModels(camera, playSound) {
   offR.g.visible = false;
   for (const w of Object.values(W)) if (w.trail) vm.add(w.trail);
   const rigE = new THREE.Euler(), rigQ = new THREE.Quaternion();
+  // 槍口火光的燈掛在鏡頭上，不掛在手上的槍：開鏡、死掉時槍會藏起來，燈跟著不見會讓場景的燈數改變，
+  // 所有材質都要重新編譯（第一次開鏡卡一下就是這個）
   const light = new THREE.PointLight(0xffc860, 0, 6);
-  vm.add(light);
+  camera.add(light);
 
   // 彈殼（只是動畫：從拋殼口轉著飛出去，很快就消失）
   const shells = [];
@@ -2611,7 +2613,7 @@ export function createViewModels(camera, playSound) {
       const fl = now < flashUntil && !!cur.flash;
       if (cur.flash) cur.flash.visible = fl;
       light.intensity = fl ? 3 : 0;
-      if (fl) { tmp.copy(cur.muzzle); cur.gun.localToWorld(tmp); vm.worldToLocal(tmp); light.position.copy(tmp); }
+      if (fl) { tmp.copy(cur.muzzle); cur.gun.localToWorld(tmp); camera.worldToLocal(tmp); light.position.copy(tmp); }
     },
   };
   return api;
