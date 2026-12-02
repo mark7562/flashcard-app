@@ -434,10 +434,11 @@ function shoot(now) {
     addTracer(muzzle.clone(), end);
     addSpark(end);
   }
-  // 後座力（CS 式）：槍口照這把槍固定的彈道往上、往左右跑（鏡頭跟著跑，準心就是下一發的位置）；
-  // 玩家要往反方向拉才壓得住，停火後槍口自己慢慢回到原本瞄的地方
+  // 後座力：槍口照這把槍固定的彈道往上、往左右跑（鏡頭跟著跑，準心就是下一發的位置）；
+  // 不會自己回正：被帶到哪就停在哪，要自己往反方向拉回來（壓槍）
   const st = WPN.recoilStep(w, w.burst ? me.burstN : me.spray);
-  me.punchY += st[0]; me.punchP += st[1];
+  me.yaw += st[0];
+  me.pitch = Math.max(-1.5, Math.min(1.5, me.pitch + st[1]));
   me.recoil = Math.min(1, me.recoil + w.recoil);
   sfx(w.id, w.id === 'pistol' ? 0.42 : 0.5);
   // 打光自動換彈；手槍先停一下讓人看到套筒停在後面；栓狙、霰彈槍先拉栓／泵動
