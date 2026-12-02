@@ -9,6 +9,8 @@ const { rayBox, raySphere, segmentBlocked } = require('./geom.js');
 const NADE = require('./public/nades.js');
 const BOT = require('./bots.js');
 const WPN = require('./public/weapons.js');
+const CHAT = require('./chatter.js');
+const QUICK = require('./public/quick.js');
 const { WEAPONS } = WPN;
 
 const PORT = process.env.PORT || 3000;
@@ -384,6 +386,7 @@ function endRound(r, winner, reason = 'elim') {
     const al = [...r.players.values()].filter((p) => p.alive && p.team === winner);
     if (al.length === 1 && al[0].clutchVs >= 1) clutch = { id: al[0].id, vs: al[0].clutchVs };
   }
+  if (!isZ(r)) CHAT.onRoundEnd(r, winner, clutch, Date.now());
   toRoom(r, { t: 'roundEnd', winner, wins: r.roundWins, last: r.pendingEnd !== null, reason, side: r.roundLog.at(-1).side, clutch });
   syncRoom(r);
 }
@@ -404,14 +407,26 @@ function giveBomb(r) {
   const c = pool[Math.floor(Math.random() * pool.length)];
   r.bomb = { state: 'carried', carrier: c.id, x: c.x, y: c.y, z: c.z, site: '', plantedAt: 0, explodeAt: 0 };
 }
-function dropBomb(r, p) {
+function dropBomb(r, p, at) {
   const b = r.bomb;
   if (!b || b.state !== 'carried' || b.carrier !== p.id) return;
   b.state = 'dropped';
   b.carrier = 0;
-  b.x = p.x; b.z = p.z; b.y = MAP.floorAt(mapOf(r).boxes, p.x, p.z, p.y);
+  const [x, z] = at || [p.x, p.z];
+  b.x = x; b.z = z; b.y = MAP.floorAt(mapOf(r).boxes, x, z, p.y);
   if (b.y > p.y + 0.3) b.y = p.y;
+  leaveBombSlot(p);
   sendBomb(r);
+}
+// 手上拿著炸彈按丟棄：往前丟 1.6 公尺；自己 1.5 秒內不會馬上又撿回來
+function throwBomb(p) {
+  const r = p.room;
+  if (!hasBomb(p) || p.actKind || r.phase !== 'live') return;
+  const fx = -Math.sin(p.yaw), fz = -Math.cos(p.yaw);
+  let x = p.x + fx * 1.6, z = p.z + fz * 1.6;
+  if (!freeSpot(r, x, p.y, z) || !los(r, [p.x, p.y + 1.2, p.z], [x, p.y + 0.6, z])) { x = p.x + fx * 0.3; z = p.z + fz * 0.3; }
+  r.bomb.noPick = p.id; r.bomb.noPickUntil = Date.now() + 1500;
+  dropBomb(r, p, [x, z]);
 }
 function siteAt(r, x, z) {
   return (mapOf(r).sites || []).find((s) => x >= s.x1 && x <= s.x2 && z >= s.z1 && z <= s.z2) || null;
@@ -427,6 +442,7 @@ function handleAct(p, msg) {
   if (p.team === r.attackTeam && b.state === 'carried' && b.carrier === p.id && siteAt(r, p.x, p.z)) kind = 'plant';
   if (p.team !== r.attackTeam && b.state === 'planted' && Math.hypot(p.x - b.x, p.z - b.z) <= BOMB.defuseR && Math.abs(p.y - b.y) < 1.5) kind = 'defuse';
   if (!kind || p.actKind) return;
+  if (kind === 'plant' && p.weapon !== 'bomb') { p.weapon = 'bomb'; p.reloadUntil = 0; p.heavyAt = 0; p.adsSince = 0; } // 埋彈要拿著炸彈：自動切過去
   p.actKind = kind;
   p.actAt = now;
   p.actPos = [p.x, p.z];
@@ -450,6 +466,7 @@ function bombTick(r, now) {
     // 進攻方走過去就撿起來
     for (const p of r.players.values()) {
       if (!p.alive || p.team !== r.attackTeam) continue;
+      if (b.noPick === p.id && now < (b.noPickUntil || 0)) continue; // 剛自己丟掉的
       if (Math.hypot(p.x - b.x, p.z - b.z) <= BOMB.pickR && Math.abs(p.y - b.y) < 1.6) {
         b.state = 'carried'; b.carrier = p.id; sendBomb(r);
         break;
@@ -465,6 +482,7 @@ function bombTick(r, now) {
       if (!site || b.state !== 'carried' || b.carrier !== p.id) { cancelAct(p); continue; }
       p.actKind = null;
       b.state = 'planted'; b.carrier = 0; b.site = site.id;
+      leaveBombSlot(p);
       b.x = p.x; b.z = p.z; b.y = p.y;
       b.plantedAt = now; b.explodeAt = now + BOMB.fuseMs;
       r.phaseUntil = b.explodeAt;
@@ -475,6 +493,7 @@ function bombTick(r, now) {
       sendBomb(r);
       syncRoom(r);
       recEvent(r, { k: 'planted', id: p.id });
+      CHAT.onPlant(r, p, now, 'plant');
     } else if (p.actKind === 'defuse' && now - p.actAt >= (p.actMs || BOMB.defuseMs)) {
       if (b.state !== 'planted') { cancelAct(p); continue; }
       p.actKind = null;
@@ -483,6 +502,7 @@ function bombTick(r, now) {
       if (isComp(r)) addMoney(p, ECON.defuse, '拆包');
       toRoom(r, { t: 'act', id: p.id, on: false });
       toRoom(r, { t: 'defused', id: p.id });
+      CHAT.onPlant(r, p, now, 'defuse');
       sendBomb(r);
       endRound(r, 1 - r.attackTeam, 'defuse');
       return;
@@ -657,8 +677,35 @@ function compDeath(r, p) {
   r.econDirty = true;
 }
 // 手上的槍丟出去（往前 1.6 公尺；前面是牆就丟在腳邊）
+// 快捷回覆：機器人對你講話後，按 1～4 回他一句；他最多再回一句，之後就不能再回了
+function handleQuick(p, msg) {
+  const r = p.room, now = Date.now();
+  const o = p.qrOffer;
+  if (!r || !o || o.id !== msg.id || o.q !== msg.q || now - o.at > 8000) return;
+  const list = QUICK.QR[o.q];
+  const i = msg.i | 0;
+  if (!list || i < 0 || i >= list.length) return;
+  p.qrOffer = null;
+  const all = !!QUICK.QR_ALL[o.q];
+  CHAT.say(r, p, list[i], { now, delay: 0, all });
+  const bot = r.players.get(o.id), back = QUICK.QR_BACK[o.q];
+  if (bot && bot.bot && back) CHAT.say(r, bot, CHAT.line(bot, back), { now, delay: 1000 + Math.random() * 700, all });
+}
+// 給隊友機器人下指令（爆破模式）
+function handleCmd(p, msg) {
+  const r = p.room, now = Date.now();
+  if (!r || !isB(r) || r.state !== 'playing' || r.phase !== 'live' || !p.alive || p.bot) return;
+  const c = QUICK.CMDS.find((x) => x.id === msg.c);
+  if (!c || now - (p.cmdAt || 0) < 1500) return;
+  p.cmdAt = now;
+  const atk = p.team === r.attackTeam;
+  const text = c.id === 'siteA' || c.id === 'siteB' ? (atk ? `打 ${c.id.slice(-1)}！` : `回防 ${c.id.slice(-1)}！`) : c.say;
+  CHAT.say(r, p, text, { now, delay: 0 });
+  BOT.command(r, p, c.id, now);
+}
 function handleDrop(p) {
   const r = p.room;
+  if (r && p.alive && p.weapon === 'bomb') return throwBomb(p); // 拿著炸彈：丟炸彈
   if (!r || !isComp(r) || r.state !== 'playing' || !p.alive) return;
   const slot = p.weapon;
   const w = p.loadout[slot];
@@ -1251,7 +1298,7 @@ function positionAt(p, time) {
 
 // ---------- 武器 ----------
 // 手上拿的武器：殭屍只有爪子、英雄只有長刀，不管套裝
-function heldId(p) { return p.zrole === 'zombie' || p.zrole === 'mother' ? 'claw' : p.zrole === 'hero' ? 'herosword' : p.loadout[p.weapon]; }
+function heldId(p) { return p.zrole === 'zombie' || p.zrole === 'mother' ? 'claw' : p.zrole === 'hero' ? 'herosword' : p.weapon === 'bomb' ? 'c4' : p.loadout[p.weapon]; }
 function weaponOf(p) { return WEAPONS[heldId(p)]; }
 function resetKit(p) {
   // 爆破競賽：欄位可能是空的（沒買主武器），手上拿身上最好的那把
@@ -1308,8 +1355,16 @@ function startReload(p) {
   p.adsSince = 0;
   toRoom(p.room, { t: 'reload', id: p.id, ms, n: w.mag - ammo, empty: ammo <= 0 }, p.id); // 讓其他人看到、聽到你在換彈
 }
+const hasBomb = (p) => !!(p.room?.bomb && p.room.bomb.state === 'carried' && p.room.bomb.carrier === p.id);
+// 手上拿著炸彈、炸彈卻不在身上了（埋好、丟掉、被撿走）：換回別的武器
+function leaveBombSlot(p) {
+  if (p.weapon !== 'bomb') return;
+  p.weapon = p.loadout.primary ? 'primary' : p.loadout.secondary ? 'secondary' : 'melee';
+  p.switchUntil = Date.now() + SWITCH_MS;
+}
 function switchWeapon(p, slot) {
-  if (!WPN.slotsFor(p.room?.mode).includes(slot) || p.weapon === slot || !p.loadout[slot]) return;
+  if (slot === 'bomb') { if (!hasBomb(p) || p.weapon === 'bomb') return; }
+  else if (!WPN.slotsFor(p.room?.mode).includes(slot) || p.weapon === slot || !p.loadout[slot]) return;
   if (slot.startsWith('throw') && !(p.nadesLeft && p.nadesLeft[slot] > 0)) return;
   if (slot === 'melee' && p.tknifeOut) return; // 飛刀還沒撿回來
   p.weapon = slot;
@@ -1512,6 +1567,7 @@ function applyDamage(p, target, dmg, headshot, weapon, now, extra = {}) {
   target.hp = Math.max(0, target.hp - dmg);
   send(p.ws, { t: 'hit', id: target.id, head: headshot, kill: target.hp <= 0, ar: hadArmor ? 1 : undefined });
   send(target.ws, { t: 'damaged', hp: target.hp, from: p.id, fx: p.x, fz: p.z, ar: target.armor ? Math.round(target.armor.v) : undefined });
+  if (p.team !== target.team) CHAT.onDamage(p, target, now);
   if (target.bot) BOT.damaged(target, p, now);
   if (isB(r)) BOT.contact(r, p, target, now); // 防守方知道哪個包點在交火（真人打的也算）
   if (target.hp > 0) return;
@@ -1543,6 +1599,7 @@ function applyDamage(p, target, dmg, headshot, weapon, now, extra = {}) {
   const ns = !!(WEAPONS[weapon]?.hipCone && p.lastHip);
   toRoom(r, { t: 'kill', killer: p.id, rs: isZ(r) && target.team === 1 && !target.out ? target.respawnMs : undefined, victim: target.id, head: headshot, w: weapon, kk: p.kills, vd: target.deaths, score: r.score, kx: p.x, kz: p.z, khp: p.hp, as: assists.length ? assists : undefined,
     rk: p.roundKills, first: first || undefined, clutch: clutch || undefined, smoke: extra.smoke || undefined, ns: ns || undefined });
+  if (isRounds(r) && !isZ(r)) CHAT.onKill(r, p, target, headshot, weapon, now, WEAPONS[weapon]);
   recEvent(r, { k: 'kill', killer: p.id, victim: target.id, head: headshot, w: weapon, kx: p.x, kz: p.z, rk: p.roundKills, first: first || undefined, clutch: clutch || undefined, smoke: extra.smoke || undefined, ns: ns || undefined });
   // 精彩程度比目前最佳的高：過一下（記到倒地）再存起來
   const rate = rateKill(p, target, headshot, weapon, now);
@@ -1590,7 +1647,7 @@ function handleShoot(p, msg) {
   const r = p.room;
   const now = Date.now();
   const w = readyToFire(p, now);
-  if (!w || w.melee) return;
+  if (!w || w.melee || w.bomb) return;
   cancelAct(p);
   finishReload(p, now);
   if (p.reloadUntil && w.shells && p.ammoBy[p.weapon] > 0) { p.reloadUntil = 0; sendReserve(p); } // 霰彈槍裝到一半可以直接開槍
@@ -1981,6 +2038,8 @@ wss.on('connection', (ws) => {
       case 'sell': handleSell(p, msg); break;
       case 'autopick': p.autoPick = msg.on !== false; break;
       case 'drop': handleDrop(p); break;
+      case 'qr': handleQuick(p, msg); break;
+      case 'cmd': handleCmd(p, msg); break;
       case 'pick': handlePick(p, msg); break;
       case 'req': handleReq(p, msg); break;
       case 'fund': handleFund(p, msg); break;
@@ -2102,6 +2161,7 @@ function tick() {
       for (const m of r.radioQ) for (const q of r.players.values()) if (!q.bot && q.team === m.team) send(q.ws, { t: 'radio', id: m.id, text: m.text });
       r.radioQ.length = 0;
     }
+    CHAT.flush(r, now, (q, m) => send(q.ws, m));
     if (r.state !== 'playing') continue;
 
     const list = [];

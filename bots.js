@@ -6,6 +6,7 @@ const WPN = require('./public/weapons.js');
 const AIM_FAR = 18; // 瞄準誤差在這個距離以外不再變大（公尺）
 const REACT_FAR = 25; // 反應時間隨距離變慢，最多算到這個距離
 const NADE = require('./public/nades.js');
+const CHAT = require('./chatter.js');
 const { WEAPONS } = WPN;
 
 // ---------- 難度設定 ----------
@@ -395,6 +396,7 @@ function makeBrain(level) {
     strafeDir: 0, strafeUntil: 0, lastSeen: null, lastSeenAt: 0, holdUntil: 0, retreated: false,
     stuckCheckAt: 0, stuckPos: [0, 0, 0], idleUntil: 0, alert: null, heardAt: 0,
     vy: 0, ground: true, jumpCd: 0, guard: null, guardUntil: 0, lookSweep: 0, scopeWait: 500,
+    style: CHAT.pickStyle(), // 講話風格
   };
 }
 function resetBrain(b) {
@@ -784,8 +786,9 @@ function think(p, r, now, dt, api) {
   }
   // 爆破競賽：那一格是空的（沒買、被撿走）就拿身上有的
   if (!p.loadout[want]) want = p.loadout.primary ? 'primary' : p.loadout.secondary ? 'secondary' : 'melee';
+  if (p.actKind === 'plant') want = 'bomb'; // 埋彈中：手上拿著炸彈（埋完或放棄就換回槍）
   if (want !== p.weapon) api.switchTo(p, want);
-  const W = WEAPONS[p.loadout[p.weapon]];
+  const W = WEAPONS[p.weapon === 'bomb' ? 'c4' : p.loadout[p.weapon]];
   const ammo = W.mag ? p.ammoBy[p.weapon] : 0;
   const scopeGun = !!W.ads?.scope;
   // 只有狙擊槍會開鏡（步槍不開鏡：模擬試過，會讓防守方明顯變弱）
@@ -974,7 +977,8 @@ function think(p, r, now, dt, api) {
       b.state = 'obj';
       // 爆破競賽：手上沒有主武器、附近（10 公尺內）有槍掉在地上，先去撿（交戰、拿炸彈、炸彈埋下後不會）
       const lg = r.mode === 'comp' && !p.loadout.primary && !(r.bomb && (r.bomb.carrier === p.id || r.bomb.state === 'planted')) && now - (b.lastSeenAt || 0) > 3000 ? lootTarget(p, r, 10) : null;
-      const o = lg ? { goal: [lg.x, lg.z], look: [lg.x, lg.z] } : bombObjective(p, b, r, nav, now);
+      let o = lg ? { goal: [lg.x, lg.z], look: [lg.x, lg.z] } : bombObjective(p, b, r, nav, now);
+      if (!lg) o = cmdObjective(p, b, r, nav, now, o) || o; // 真人隊友的指令（有更重要的事就不理）
       // 剛被打但看不到人：先躲到掩體後面、轉頭看打過來的方向，不要繼續傻傻做任務
       const hurt = now - (b.hurtAt || 0) < 2500 && b.hurtFrom && !p.actKind;
       if (hurt || o.hold) {
@@ -2140,4 +2144,124 @@ function compPickup(p, r, now, take) {
   }
 }
 
-module.exports = { mateShot, spot, contact, compPickup, move, followPath, jump, LEVELS, NAMES, pickLoadout, makeBrain, resetBrain, think, hear, damaged, prepare, navFor, findPath };
+// ---------- 真人玩家給隊友機器人下指令 ----------
+// 有更重要的事（埋包、拆包、交火、正在被打、拿著炸彈）就先不理，忙完再說「好了，我來了」
+const CMD_MS = { support: 30000, hold: 15000, duel: 12000, wait: 25000, spread: 10000 };
+function botBusy(p, r, now) {
+  const b = p.bot;
+  if (p.actKind === 'plant') return 'busyPlant';
+  if (p.actKind === 'defuse') return 'busyDefuse';
+  if (b.state === 'engage' || b.state === 'retreat' || now - (b.hurtAt || 0) < 1500) return 'busyFight';
+  return null;
+}
+// 對一個機器人套用指令
+function applyCmd(r, h, q, c, now, nav) {
+  const b = q.bot, plan = r.botPlan, atk = q.team === r.attackTeam;
+  const site = c === 'siteA' ? 'A' : c === 'siteB' ? 'B' : null;
+  b.cmd = null;
+  if (site) {
+    if (atk) {
+      if (plan && plan.site !== site) {
+        plan.site = site; plan.fake = site === 'A' ? 'B' : 'A';
+        if (plan.type === 'fake') plan.type = 'together';
+        if (plan.phase === 'fake') plan.phase = 'move';
+        plan.cmdSiteRound = r.round;
+        for (const x of r.players.values()) if (x.bot && x.team === q.team) x.bot.objRound = -1; // 重新分配：全隊轉去那個包點
+      }
+      if (b.atkRole === 'lurk' || b.atkRole === 'faker') b.atkRole = 'main';
+    } else {
+      const pool = defPositions(nav).inside[site];
+      if (pool?.length) b.holdPt = pool[Math.floor(Math.random() * pool.length)];
+      b.role = site; b.forward = false; b.flank = null; b.retakeHold = false; b.holdSetAt = now;
+    }
+    return;
+  }
+  if (c === 'push') {
+    if (atk) {
+      if (plan) { plan.go = true; plan.phase = 'exec'; plan.execAt = now; }
+      if (b.atkRole === 'lurk') b.atkRole = 'main';
+    } else {
+      const f = defPositions(nav).fwd[b.role];
+      if (f?.length) { const x = f[Math.floor(Math.random() * f.length)]; b.forward = true; b.fwdPt = [x[0], x[1]]; b.fwdLook = x[2]; b.fwdUntil = now + 20000; }
+    }
+    return;
+  }
+  if (c === 'hold' && !atk) { b.forward = false; b.flank = null; }
+  const m = { c, by: h.id, round: r.round, until: now + (CMD_MS[c] || 12000), pt: [q.x, q.z], look: null };
+  if (c === 'duel') m.look = [h.x - Math.sin(h.yaw) * 12, h.z - Math.cos(h.yaw) * 12];
+  if (c === 'spread') {
+    // 往離最近隊友相反的方向走 5～8 公尺
+    let near = null, nd = Infinity;
+    for (const x of r.players.values()) {
+      if (x === q || !x.alive || x.team !== q.team) continue;
+      const d = Math.hypot(x.x - q.x, x.z - q.z);
+      if (d < nd) { nd = d; near = x; }
+    }
+    const a = near && nd > 0.1 ? Math.atan2(q.z - near.z, q.x - near.x) : Math.random() * Math.PI * 2;
+    const d = rand(5, 8);
+    m.pt = nearPt(nav, q.x + Math.cos(a) * d, q.z + Math.sin(a) * d, 2);
+  }
+  b.cmd = m;
+}
+function command(r, h, c, now) {
+  const nav = navFor(MAP.get(r.rules.map));
+  const bomb = r.bomb, planted = bomb?.state === 'planted';
+  const site = c === 'siteA' || c === 'siteB';
+  let bots = [...r.players.values()].filter((q) => q.bot && q.alive && q.team === h.team);
+  if (c === 'support') bots = bots.sort((a, x) => Math.hypot(a.x - h.x, a.z - h.z) - Math.hypot(x.x - h.x, x.z - h.z)).slice(0, 2);
+  const replies = [];
+  for (const q of bots) {
+    const b = q.bot;
+    const carrier = bomb?.state === 'carried' && bomb.carrier === q.id;
+    let busy = botBusy(q, r, now);
+    if (!busy && carrier && !site && c !== 'push') busy = 'busyCarry';
+    if (!busy && planted && !(c === 'support' && q.team === r.attackTeam)) busy = 'busyBomb';
+    if (busy) {
+      if (busy !== 'busyCarry' && busy !== 'busyBomb') b.cmdLater = { c, by: h.id, at: now, round: r.round };
+      replies.push([q, busy]);
+    } else {
+      b.cmdLater = null;
+      applyCmd(r, h, q, c, now, nav);
+      replies.push([q, 'ack']);
+    }
+  }
+  // 最多兩個人回話：忙的人先講（讓你知道他為什麼沒照做）
+  replies.sort((a, x) => (x[1] !== 'ack') - (a[1] !== 'ack') || Math.random() - 0.5);
+  replies.slice(0, 2).forEach(([q, k], i) => CHAT.say(r, q, CHAT.line(q, k), { now, delay: 500 + i * 700 + Math.random() * 400 }));
+}
+// 每一格：照指令行動（回傳 null 就照原本的任務）
+function cmdObjective(p, b, r, nav, now, o) {
+  if (b.cmdLater && !botBusy(p, r, now)) {
+    const L = b.cmdLater; b.cmdLater = null;
+    const h = r.players.get(L.by);
+    if (h && h.alive && L.round === r.round && now - L.at < 20000 && !(r.bomb?.state === 'planted')) {
+      CHAT.say(r, p, CHAT.line(p, 'cmdLater'), { now });
+      applyCmd(r, h, p, L.c, now, nav);
+    }
+  }
+  const m = b.cmd;
+  if (!m) return null;
+  const bomb = r.bomb, h = r.players.get(m.by);
+  const end = () => { b.cmd = null; return null; };
+  if (m.round !== r.round || now > m.until) return end();
+  if (o.act || p.actKind || (bomb?.state === 'carried' && bomb.carrier === p.id)) return null;
+  if (bomb?.state === 'planted' && !(m.c === 'support' && p.team === r.attackTeam)) return end();
+  if (p.team === r.attackTeam && r.phaseUntil - now < 25000 && bomb?.state !== 'planted') return end(); // 時間不多了：先去下包
+  switch (m.c) {
+    case 'support': {
+      if (!h || !h.alive) return end();
+      const d = Math.hypot(h.x - p.x, h.z - p.z);
+      const fx = -Math.sin(h.yaw), fz = -Math.cos(h.yaw);
+      const look = [h.x + fx * 12, h.z + fz * 12];
+      if (d < 4) return { goal: [p.x, p.z], look };
+      const k = Math.min(1, 2.5 / d);
+      return { goal: [h.x + (p.x - h.x) * k, h.z + (p.z - h.z) * k], look };
+    }
+    case 'wait':
+      if (!h || !h.alive || Math.hypot(h.x - p.x, h.z - p.z) < 8) return end();
+      return { goal: m.pt, look: o.look };
+    case 'duel': return { goal: m.pt, look: m.look || o.look };
+    default: return { goal: m.pt, look: o.look };
+  }
+}
+module.exports = { command, mateShot, spot, contact, compPickup, move, followPath, jump, LEVELS, NAMES, pickLoadout, makeBrain, resetBrain, think, hear, damaged, prepare, navFor, findPath };

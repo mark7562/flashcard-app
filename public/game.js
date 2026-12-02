@@ -42,11 +42,15 @@ const isZ = () => !!room && (room.mode === 'zombie' || room.mode === 'hero');
 const isBomb = () => !!room && WPN.isBombMode(room.mode); // 爆破模式、爆破競賽
 const isComp = () => room?.mode === 'comp'; // 爆破競賽（有經濟系統）
 const zombieRole = (r) => r === 'zombie' || r === 'mother';
-function heldId() { return zombieRole(me.role) ? 'claw' : me.role === 'hero' ? 'herosword' : me.kit[me.weapon]; }
+function heldId() { return zombieRole(me.role) ? 'claw' : me.role === 'hero' ? 'herosword' : me.weapon === 'bomb' ? 'c4' : me.kit[me.weapon]; }
+// 炸彈在不在我身上（爆破模式）：在的話武器欄最上面多一格「炸彈」
+const haveBomb = () => isBomb() && room?.bomb?.st === 'carried' && room.bomb.carrier === me.id;
+const slotWid = (slot) => (slot === 'bomb' ? 'c4' : me.kit[slot]);
 const ROLE_NAMES = { human: '人類', zombie: '殭屍', mother: '母體殭屍', hero: '英雄' };
 function sleeveColor() { return zombieRole(me.role) ? 0x3f6a2e : me.role === 'hero' ? 0xd9a520 : MAP.teams[me.team].color; }
-function slotList() { return WPN.slotsFor(room?.mode); }
+function slotList() { return haveBomb() || me.weapon === 'bomb' ? ['bomb', ...WPN.slotsFor(room?.mode)] : WPN.slotsFor(room?.mode); }
 function slotUsable(slot) {
+  if (slot === 'bomb') return haveBomb();
   if (!me.kit[slot]) return false; // 爆破競賽：這格是空的
   if (slot === 'melee' && me.tknifeOut) return false; // 飛刀丟出去了，還沒撿回來
   return !slot.startsWith('throw') || (me.nadesLeft[slot] > 0 && WEAPONS[me.kit[slot]]?.nade);
@@ -54,7 +58,7 @@ function slotUsable(slot) {
 const roster = new Map(); // id -> { name, color, kills, deaths }
 const remotes = new Map(); // id -> { group, buf: [...], alive }
 const keys = {};
-const TOUCH_BTNS = ['btnFire', 'btnJump', 'btnReload', 'btnScore', 'btnMenu', 'btnSwap', 'btnAim', 'btnAct', 'btnPick', 'btnDrop']; // 可以調整位置的手機按鈕
+const TOUCH_BTNS = ['btnFire', 'btnJump', 'btnReload', 'btnScore', 'btnMenu', 'btnSwap', 'btnAim', 'btnAct', 'btnPick', 'btnDrop', 'btnCmd']; // 可以調整位置的手機按鈕
 let ws = null, playing = false, firing = false, jumpQueued = false;
 let moveVec = { x: 0, y: 0 }; // 手機搖桿
 let rtt = 0, lastSend = 0, respawnAt = 0;
@@ -263,7 +267,14 @@ function switchWeapon(slot) {
   me.heavyAt = 0;
   me.adsToggled = false; // 換武器就放下瞄準（按住模式：還按著的話會自動再瞄）
   send({ t: 'weapon', s: slot });
-  showWeapon(me.id, me.kit[me.weapon]);
+  showWeapon(me.id, heldId());
+  updateAmmo();
+}
+function leaveBomb() {
+  me.weapon = me.kit.primary ? 'primary' : me.kit.secondary ? 'secondary' : 'melee';
+  me.prevWeapon = me.weapon;
+  me.drawEnd = performance.now() + DRAW_MS;
+  showWeapon(me.id, heldId());
   updateAmmo();
 }
 function cycleWeapon(dir) {
@@ -355,12 +366,13 @@ function canAct() {
   if (me.team !== room.attackTeam && b.st === 'planted' && Math.hypot(b.x - me.x, b.z - me.z) <= 1.7 && Math.abs(b.y - me.y) < 1.5) return 'defuse';
   return null;
 }
-function startAct() {
+function startAct(viaFire = false) {
   const kind = canAct();
   if (!kind || me.acting) return;
-  me.acting = { kind, at: performance.now(), ms: kind === 'plant' ? 3000 : isComp() && me.dk ? WPN.ECON.kit.ms : 6000 }; // 有拆彈器拆比較快
+  if (kind === 'plant' && me.weapon !== 'bomb') { me.prevWeapon = me.weapon; me.weapon = 'bomb'; me.reloadEnd = 0; me.adsToggled = false; updateAmmo(); } // 埋彈要拿著炸彈（伺服器也會自動切）
+  me.acting = { kind, viaFire, at: performance.now(), ms: kind === 'plant' ? 3000 : isComp() && me.dk ? WPN.ECON.kit.ms : 6000 }; // 有拆彈器拆比較快
   me.vx = me.vz = 0;
-  firing = false;
+  if (!viaFire) firing = false; // 按住開槍鍵埋彈：放開開槍鍵就停
   send({ t: 'act', on: true });
 }
 function stopAct() {
@@ -370,6 +382,13 @@ function stopAct() {
 }
 function shoot(now) {
   const w = curW();
+  // 拿著炸彈按開槍：在包點就開始埋（放開就停）；不在包點提示一下
+  if (w.bomb) {
+    if (me.acting) return;
+    if (canAct() === 'plant') startAct(true);
+    else if (now - (shoot.hintAt || 0) > 1500) { shoot.hintAt = now; toast('到 A 或 B 包點才能埋彈'); }
+    return;
+  }
   if (w.nade || me.acting) return;
   if (!me.alive || frozen(now) || now < me.drawEnd || now - me.lastShot < cooldown(w)) return;
   if (me.reloadEnd) {
@@ -687,6 +706,10 @@ function updateAmmo() {
     $('ammonow').textContent = `×${me.nadesLeft[me.weapon] ?? 0}`;
     $('ammomax').textContent = '';
     $('reloadtext').textContent = IS_TOUCH ? (me.nadeNear ? '⇄ 丟近（點這裡切換）' : '⇄ 丟遠（點這裡切換）') : '左鍵丟遠 · 右鍵丟近';
+  } else if (w.bomb) {
+    $('ammonow').textContent = '';
+    $('ammomax').textContent = '';
+    $('reloadtext').textContent = IS_TOUCH ? '在包點按住開槍埋彈 · 「丟棄」給隊友' : `在包點按住左鍵（或 ${keyLabel('use')}）埋彈 · ${keyLabel('drop')} 丟給隊友`;
   } else if (w.melee) {
     $('ammonow').textContent = '';
     $('ammomax').textContent = '';
@@ -706,10 +729,10 @@ function updateAmmo() {
   slotList().forEach((slot, i) => {
     const d = document.createElement('div');
     const nade = slot.startsWith('throw');
-    const sw = WEAPONS[me.kit[slot]];
-    if (!sw) { if (isComp()) { d.className = 'ws used'; d.textContent = nade ? `${slot === 'throw1' ? 4 : ''} —` : `${i + 1} —`; box.append(d); } return; }
-    d.className = 'ws' + (slot === me.weapon ? ' on' : '') + (nade && !slotUsable(slot) ? ' used' : '');
-    d.textContent = nade ? `${slot === 'throw1' ? 4 : ''} ${sw.icon}${sw.short}` : `${i + 1} ${sw.short}`;
+    const sw = WEAPONS[slotWid(slot)];
+    if (!sw) { if (isComp()) { d.className = 'ws used'; d.textContent = '—'; box.append(d); } return; }
+    d.className = 'ws' + (slot === me.weapon ? ' on' : '') + (nade && !slotUsable(slot) ? ' used' : '') + (slot === 'bomb' ? ' bomb' : '');
+    d.textContent = nade || slot === 'bomb' ? `${sw.icon}${sw.short}` : sw.short;
     box.append(d);
   });
   updateSwapButton();
@@ -1554,6 +1577,7 @@ function doPick() {
   return true;
 }
 function doDrop() {
+  if (me.alive && !me.acting && me.weapon === 'bomb') { send({ t: 'drop' }); sfx('flip', 0.35); return; } // 丟炸彈（給隊友撿）
   if (!isComp() || !me.alive || me.acting) return;
   const slot = me.weapon;
   if (slot === 'melee' || !me.kit[slot] || (slot.startsWith('throw') && !(me.nadesLeft[slot] > 0))) { toast('刀不能丟'); return; }
@@ -1561,9 +1585,11 @@ function doDrop() {
   sfx('flip', 0.35);
 }
 function updateCompHud(now) {
+  $('btnCmd').classList.toggle('hidden', !(IS_TOUCH && playing && isBomb() && me.alive));
+  if (cmdOpen && !me.alive) closeCmd();
   const on = isComp() && playing;
   $('econ').classList.toggle('hidden', !on || !!specActive);
-  if (!on) { $('btnDrop').classList.add('hidden'); return; }
+  if (!on) { $('btnDrop').classList.toggle('hidden', !(IS_TOUCH && me.alive && me.weapon === 'bomb' && isBomb())); return; }
   if (buyOpen) {
     if (!canBuyNow(now)) { closeBuy(true); toast(buyWindow(now) ? '離開出生區了，不能再買' : '購買時間結束'); }
     else $('bmTime').textContent = `購買時間 ${Math.max(0, Math.ceil((buyEnd - now) / 1000))} 秒`;
@@ -1842,14 +1868,20 @@ function handle(m) {
     case 'radio': {
       // 隊友機器人的無線電：左邊中間跳一行，5 秒後淡掉
       const d = document.createElement('div');
-      const n = document.createElement('b'); n.textContent = `📻 ${nameOf(m.id)}：`; n.style.color = colorOf(m.id);
+      const n = document.createElement('b'); n.textContent = `${m.all ? '💬 [全部]' : '📻'} ${nameOf(m.id)}：`; n.style.color = colorOf(m.id);
       d.append(n, m.text);
+      if (m.all) d.classList.add('all');
+      if (m.q) showQR(m.id, m.q);
       $('radio').append(d);
-      while ($('radio').children.length > 3) $('radio').firstChild.remove();
+      while ($('radio').children.length > (IS_TOUCH ? 2 : 3)) $('radio').firstChild.remove();
       setTimeout(() => d.remove(), 5000);
       beep(880, 0.05, 0.08);
       break;
     }
+    case 'good':
+      // 隊友機器人表現好：可以快捷誇他
+      showQR(m.id, 'good', `${nameOf(m.id)} ${m.why}！誇他一下？`);
+      break;
     case 'ff':
       // 火焰彈燒到隊友
       toast('傷害隊友是不被允許的🆘');
@@ -2018,6 +2050,9 @@ function handle(m) {
     case 'bomb':
       if (room) room.bomb = m.b;
       syncBomb();
+      // 炸彈不在身上了（埋好、丟掉、被撿走）：手上換回槍
+      if (me.weapon === 'bomb' && !haveBomb()) leaveBomb();
+      updateAmmo();
       break;
     case 'act': {
       if (m.on) actors.set(m.id, { kind: m.kind, at: performance.now(), ms: m.ms });
@@ -2251,6 +2286,65 @@ function handle(m) {
 }
 setInterval(() => send({ t: 'ping', c: performance.now(), rtt: Math.round(rtt) }), 2000);
 
+// ---------- 快捷回覆：機器人跟你講話時跳出 4 個選項（電腦按 1～4，手機點），4 秒後消失 ----------
+let qrState = null, qrTimer = 0;
+function showQR(id, q, title) {
+  const list = QUICK.QR[q];
+  if (!list) return;
+  qrState = { id, q };
+  const box = $('qr');
+  box.replaceChildren();
+  const h = document.createElement('div'); h.className = 'qrt';
+  h.textContent = title || `回覆 ${nameOf(id)}`;
+  box.append(h);
+  list.forEach((s, i) => {
+    const c = document.createElement('div'); c.className = 'qrc'; c.dataset.i = i;
+    c.innerHTML = IS_TOUCH ? '' : `<b>${i + 1}</b> `;
+    c.append(s);
+    c.addEventListener('click', () => quickReply(i));
+    box.append(c);
+  });
+  box.classList.remove('hidden');
+  clearTimeout(qrTimer);
+  qrTimer = setTimeout(hideQR, 4500);
+}
+function hideQR() { qrState = null; $('qr').classList.add('hidden'); }
+function quickReply(i) {
+  if (!qrState) return;
+  send({ t: 'qr', id: qrState.id, q: qrState.q, i });
+  hideQR();
+}
+// ---------- 給隊友機器人下指令（爆破模式）：電腦按 Z，手機點 📢 ----------
+let cmdOpen = false, cmdTimer = 0;
+function toggleCmd() { if (cmdOpen) closeCmd(); else openCmd(); }
+function openCmd() {
+  if (!isBomb() || !me.alive) return;
+  hideQR(); // 同一個位置：打開指令選單就先收起快捷回覆
+  const atk = amAtk();
+  const box = $('cmdMenu');
+  box.replaceChildren();
+  const h = document.createElement('div'); h.className = 'qrt'; h.textContent = IS_TOUCH ? '給隊友指令' : '給隊友指令（1～8 選，Z 關閉）';
+  box.append(h);
+  QUICK.CMDS.forEach((c, i) => {
+    const d = document.createElement('div'); d.className = 'cmdc'; d.dataset.i = i;
+    const text = c.id === 'siteA' || c.id === 'siteB' ? (atk ? '打 ' : '回防 ') + c.id.slice(-1) : c.text;
+    d.innerHTML = IS_TOUCH ? '' : `<b>${i + 1}</b> `;
+    d.append(text);
+    d.addEventListener('click', () => pickCmd(i));
+    box.append(d);
+  });
+  box.classList.remove('hidden');
+  cmdOpen = true;
+  clearTimeout(cmdTimer);
+  cmdTimer = setTimeout(closeCmd, 6000);
+}
+function closeCmd() { cmdOpen = false; $('cmdMenu').classList.add('hidden'); }
+function pickCmd(i) {
+  const c = QUICK.CMDS[i];
+  if (c) send({ t: 'cmd', c: c.id });
+  closeCmd();
+}
+
 // ---------- 電腦操作（按鍵可以在設定裡自訂） ----------
 function actionOf(code) {
   for (const a in settings.keys) if (settings.keys[a] === code) return a;
@@ -2260,6 +2354,9 @@ function pressed(action) { return !!keys[settings.keys[action]]; }
 function onInput(code, down) {
   keys[code] = down;
   if (!playing && down) return false;
+  // 指令選單開著：數字 1～8 選指令（不影響移動、開槍）
+  if (down && cmdOpen && /^Digit[1-8]$/.test(code)) { pickCmd(Number(code[5]) - 1); return true; }
+  if (down && cmdOpen && code === 'Escape') { closeCmd(); return true; }
   const a = actionOf(code);
   if (!a) return false;
   if (a === 'fire') {
@@ -2269,13 +2366,13 @@ function onInput(code, down) {
   if (a === 'use') { if (down) { if (canAct()) startAct(); else doPick(); } else stopAct(); } // 爆破競賽：旁邊沒有炸彈可以埋／拆的時候 = 撿東西
   if (a === 'drop' && down) doDrop();
   if (a === 'fund' && down) fund();
-  if (a === 'w4' && down) cycleNade();
   if (a === 'jump' && down) jumpQueued = true;
   if (a === 'reload' && down) startReload();
-  if (down && (a === 'w1' || a === 'w2' || a === 'w3')) {
+  if (a === 'cmd' && down) toggleCmd();
+  if (down && /^q[1-4]$/.test(a)) {
     const i = Number(a[1]) - 1;
-    if (kitPickVisible()) pickKit(i); // 換套裝選單開著：1 / 2 / 3 選套裝
-    else switchWeapon(WPN.HAND_SLOTS[i]);
+    if (kitPickVisible() && i < 3) pickKit(i); // 換套裝選單開著：1 / 2 / 3 選套裝
+    else quickReply(i);
   }
   if (a === 'kit' && down) { if (isComp()) { if (buyOpen) closeBuy(); else openBuy(); } else toggleKitPick(); }
   // 右鍵：拿刀＝重擊，拿槍＝瞄準
@@ -2386,6 +2483,8 @@ function onTouchStart(e) {
     // 拿投擲物時點「◎ 丟遠／丟近」那行字＝切換丟法（跟按瞄準鈕一樣）
     if (t.target.closest?.('#reloadtext') && curW().nade) { e.preventDefault(); me.nadeNear = !me.nadeNear; if (me.nadeHold) me.nadeHold.far = !me.nadeNear; updateAmmo(); continue; }
     if (t.target.closest?.('#ammo')) { e.preventDefault(); doInspect(); continue; } // 點武器資訊＝檢視武器
+    // 快捷回覆／指令選項：手指照樣開始移動或轉視角，只有「點一下就放開」才算選（不會擋到操作）
+    const qc = t.target.closest?.('.qrc, .cmdc');
     const btn = t.target.closest?.('.tbtn');
     if (btn) {
       e.preventDefault();
@@ -2428,21 +2527,23 @@ function onTouchStart(e) {
         if (btn.id === 'btnJump') jumpQueued = true;
         if (btn.id === 'btnReload') startReload();
         if (btn.id === 'btnScore') setScoreboard($('scoreboard').classList.contains('hidden'));
+        if (btn.id === 'btnCmd') toggleCmd();
         if (btn.id === 'btnMenu') { btn.classList.remove('on'); touches.delete(t.identifier); moveVec = { x: 0, y: 0 }; $('stick').classList.remove('on'); openPauseMenu(); }
       }
       continue;
     }
     e.preventDefault();
     const hasMove = [...touches.values()].some((v) => v.role === 'move');
+    const tap = qc ? { chip: qc, t0: performance.now(), sx: t.clientX, sy: t.clientY } : {};
     if (t.clientX < innerWidth * 0.4 && !hasMove) {
-      touches.set(t.identifier, { role: 'move', ox: t.clientX, oy: t.clientY });
+      touches.set(t.identifier, { role: 'move', ox: t.clientX, oy: t.clientY, ...tap });
       const s = $('stick');
       s.style.left = t.clientX + 'px'; s.style.top = t.clientY + 'px';
       s.classList.add('on');
       $('knob').style.transform = '';
     } else {
-      if (!me.alive && isRounds()) spectateNext();
-      touches.set(t.identifier, { role: 'look', x: t.clientX, y: t.clientY });
+      if (!me.alive && isRounds() && !qc) spectateNext();
+      touches.set(t.identifier, { role: 'look', x: t.clientX, y: t.clientY, ...tap });
     }
   }
 }
@@ -2487,6 +2588,9 @@ function onTouchEnd(e) {
   for (const t of e.changedTouches) {
     const s = touches.get(t.identifier);
     if (!s) continue;
+    if (s.chip && performance.now() - s.t0 < 350 && Math.hypot(t.clientX - s.sx, t.clientY - s.sy) < 12 && s.chip.isConnected) {
+      if (s.chip.classList.contains('qrc')) quickReply(+s.chip.dataset.i); else pickCmd(+s.chip.dataset.i);
+    }
     if (s.role === 'move') { moveVec = { x: 0, y: 0 }; $('stick').classList.remove('on'); }
     if (s.role === 'fire') firing = false;
     if (s.role === 'aim') aimPress(false);
@@ -2612,7 +2716,7 @@ function updateAimAssist(dt, now) {
 }
 
 // ---------- 手機按鈕位置 / 大小 ----------
-const BTN_NAMES = { btnFire: '開槍', btnJump: '跳躍', btnReload: '換彈', btnScore: '計分板', btnMenu: '選單', btnSwap: '切換武器', btnAim: '瞄準', btnAct: '埋彈／拆彈' };
+const BTN_NAMES = { btnFire: '開槍', btnJump: '跳躍', btnReload: '換彈', btnScore: '計分板', btnMenu: '選單', btnSwap: '切換武器', btnAim: '瞄準', btnAct: '埋彈／拆彈', btnCmd: '給隊友指令' };
 function applyLayout() {
   for (const id of TOUCH_BTNS) {
     const el = $(id);
@@ -3027,6 +3131,7 @@ function frame() {
 
   // 鏡頭與槍的晃動
   me.recoil = Math.max(0, me.recoil - dt * 3);
+  if (me.acting?.viaFire && !firing) stopAct(); // 用開槍鍵埋彈：放開就停
   // 停火一下之後，後座力把槍口帶走的部分慢慢回正
   {
     const cw = WPN.WEAPONS[heldId()];
@@ -3061,7 +3166,7 @@ function frame() {
   if (spec) {
     const wid = spec[1].wid || 'rifle';
     const sAct = actors.get(spec[0]); // 正在埋彈／拆彈：手上換成炸彈或剪線鉗
-    const vid = sAct ? (sAct.kind === 'plant' ? 'c4' : 'kit') : wid;
+    const vid = sAct ? (sAct.kind === 'plant' ? 'c4plant' : 'kit') : wid;
     if (viewOwner !== spec[0] || viewWeapon !== vid) {
       if (viewOwner !== spec[0]) specShown.hp = specShown.ammo = null; // 換人了：血量、子彈要重新顯示
       showWeapon(spec[0], vid);
@@ -3089,8 +3194,8 @@ function frame() {
   // 自己埋彈／拆彈：手上換成炸彈或剪線鉗，放開（或做完）再把武器拿回來
   if (!spec && playing && viewOwner === me.id) {
     const mAct = me.acting && me.alive ? me.acting : null;
-    const vid = mAct ? (mAct.kind === 'plant' ? 'c4' : 'kit') : heldId();
-    if (viewWeapon !== vid && (mAct || viewWeapon === 'c4' || viewWeapon === 'kit')) {
+    const vid = mAct ? (mAct.kind === 'plant' ? 'c4plant' : 'kit') : heldId();
+    if (viewWeapon !== vid && (mAct || viewWeapon === 'c4plant' || viewWeapon === 'kit')) {
       showWeapon(me.id, vid);
       if (mAct) views.act(mAct.kind, mAct.at, mAct.ms);
       else me.drawEnd = Math.max(me.drawEnd, now + DRAW_MS);

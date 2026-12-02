@@ -197,9 +197,12 @@ export function makeFigure(color, name = null, opts = {}) {
   const claw = melee([[0.1, 0.06, 0.12, zSkin, 0, 0, -0.04], [0.012, 0.012, 0.12, bone, -0.03, 0, -0.14], [0.012, 0.012, 0.13, bone, 0, 0, -0.15], [0.012, 0.012, 0.12, bone, 0.03, 0, -0.14]]);
   const heroGlow = new THREE.MeshBasicMaterial({ color: 0xfff0a0 });
   const herosword = melee([[0.02, 0.06, 1.2, heroGlow, 0, 0.01, -0.68], [0.1, 0.03, 0.03, accent, 0, 0, -0.06], [0.035, 0.045, 0.24, dark, 0, 0, 0.08]]);
-  arm.add(claw, herosword, gun, pistol, knife, smg, shotgun, sniper, dmr, deagle, nade, lmg, burst, carbine, autoshotgun, mpistol, revolver, ak, aks, mac10, sawedoff, tt33, butterfly, karambit, bat, axe, hammer, baton, katana, tknife);
+  // 炸彈：雙手捧在胸前的方塊（橄欖綠＋紅燈）
+  const olive = new THREE.MeshStandardMaterial({ color: 0x4a4a32, roughness: 0.75 });
+  const c4 = melee([[0.26, 0.08, 0.16, olive, 0, -0.02, -0.18], [0.27, 0.03, 0.04, dark, 0, -0.02, -0.12], [0.05, 0.03, 0.05, new THREE.MeshBasicMaterial({ color: 0xff2020 }), 0.08, 0.035, -0.22]]);
+  arm.add(c4, claw, herosword, gun, pistol, knife, smg, shotgun, sniper, dmr, deagle, nade, lmg, burst, carbine, autoshotgun, mpistol, revolver, ak, aks, mac10, sawedoff, tt33, butterfly, karambit, bat, axe, hammer, baton, katana, tknife);
   const NADE_COLORS = { frag: 0x3d5a2a, flash: 0x9aa3ad, smoke: 0x5b6b5a, molotov: 0x8a5a2a, stun: 0x2f6fd6, decoy: 0xf2c230 };
-  const weapons = { rifle: gun, pistol, knife, smg, shotgun, sniper, dmr, deagle, nade, lmg, burst, carbine, autoshotgun, mpistol, revolver, ak, aks, mac10, sawedoff, tt33, butterfly, karambit, bat, axe, hammer, baton, katana, tknife, claw, herosword };
+  const weapons = { c4, rifle: gun, pistol, knife, smg, shotgun, sniper, dmr, deagle, nade, lmg, burst, carbine, autoshotgun, mpistol, revolver, ak, aks, mac10, sawedoff, tt33, butterfly, karambit, bat, axe, hammer, baton, katana, tknife, claw, herosword };
   for (const m of [body, head]) m.castShadow = true;
   group.add(body, head, visor, arm);
 

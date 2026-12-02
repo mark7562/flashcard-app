@@ -2359,7 +2359,12 @@ export function createViewModels(camera, playSound) {
     butterfly: buildButterfly(), karambit: buildKarambit(), bat: buildBat(), axe: buildAxe(), hammer: buildHammer(), baton: buildBaton(), katana: buildKatana(), tknife: buildTknife(),
     claw: buildClaw(), herosword: buildHeroSword(),
   };
+  W.c4plant = buildC4(); // 埋彈動畫（拿到面前按鍵盤）
+  // 平常手持炸彈：放低、靠右，不要擋住畫面中間
   W.c4 = buildC4();
+  W.c4.id = 'c4';
+  W.c4.base = { p: V(0.12, -0.26, -0.48), r: [-0.3, 0.2, 0] };
+  W.c4.gun.scale.setScalar(1.0);
   W.kit = buildKit();
   const nadeVm = buildNade();
   for (const k of ['frag', 'flash', 'smoke', 'molotov', 'stun', 'decoy']) W[k] = nadeVm;

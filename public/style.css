@@ -971,3 +971,22 @@ body.replaying #killfeed { top: calc(9vh + 8px); }
 #radio { position: absolute; left: max(12px, env(safe-area-inset-left)); top: 34%; display: flex; flex-direction: column; gap: 4px; max-width: min(46vw, 460px); pointer-events: none; }
 #radio div { background: rgba(0, 0, 0, 0.55); padding: 4px 10px; border-radius: 6px; font-size: 14px; line-height: 1.35; animation: radioIn 5s linear forwards; }
 @keyframes radioIn { 0% { opacity: 0; transform: translateX(-8px); } 4% { opacity: 1; transform: none; } 85% { opacity: 1; } 100% { opacity: 0; } }
+#wslots .ws.bomb { color: #ffb347; }
+
+/* 全頻道的話（敵人講的、嘲諷）：顏色不一樣 */
+#radio div.all { background: rgba(60, 20, 20, 0.45); border-left: 3px solid #ff8a5c; }
+/* 快捷回覆、指令選單：放在畫面下方中間（自己的槍、地板的位置，不擋敵人）；只有點到選項本身才會吃掉觸控 */
+#qr, #cmdMenu { position: absolute; left: 50%; bottom: max(62px, 11%); transform: translateX(-50%); display: flex; flex-wrap: wrap; justify-content: center; align-items: center; gap: 5px; pointer-events: none; z-index: 12; max-width: min(90vw, 560px); }
+#qr .qrt, #cmdMenu .qrt { width: 100%; text-align: center; font-size: 11px; color: #cfe3ff; text-shadow: 0 1px 2px #000; }
+#qr .qrc, #cmdMenu .cmdc { pointer-events: auto; cursor: pointer; background: rgba(10, 20, 40, 0.5); border: 1px solid rgba(0, 229, 255, 0.4); border-radius: 12px; padding: 3px 10px; font-size: 13px; color: #fff; white-space: nowrap; user-select: none; }
+#qr .qrc b, #cmdMenu .cmdc b { color: #00e5ff; margin-right: 2px; }
+#qr .qrc:active, #cmdMenu .cmdc:active { background: rgba(0, 229, 255, 0.45); }
+#qr.hidden, #cmdMenu.hidden, #btnCmd.hidden { display: none; }
+#btnCmd { top: max(48px, env(safe-area-inset-top)); left: max(116px, calc(env(safe-area-inset-left) + 104px)); width: 44px; height: 44px; font-size: 18px; }
+body.touch #qr .qrc, body.touch #cmdMenu .cmdc { padding: 7px 12px; font-size: 13px; }
+/* 左邊的對話：背景淡一點，手機字小一點 */
+#radio div { background: rgba(0, 0, 0, 0.35); }
+body.touch #radio div { font-size: 12px; padding: 3px 8px; }
+body.touch #qr, body.touch #cmdMenu { bottom: max(10px, env(safe-area-inset-bottom)); left: 45%; } /* 稍微偏左：右下是彈藥數字 */
+body.touch #cmdMenu { gap: 4px; max-width: 340px; }
+body:has(#btnPick:not(.hidden)) #qr, body:has(#btnPick:not(.hidden)) #cmdMenu { bottom: max(92px, calc(env(safe-area-inset-bottom) + 82px)); } /* 撿東西的按鈕出現時讓開 */ /* 手機：指令選單兩排，再低一點，離準心遠一點 */

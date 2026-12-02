@@ -243,6 +243,8 @@
     molotov: { id: 'molotov', slot: 'throw', name: '火焰彈', short: '火焰彈', icon: '🔥', nade: true, speed: 1.05, desc: '碰到地面就燒起來，半徑 3 公尺、7 秒，每秒約 32 傷害；隊友和自己也會被燒；被煙霧蓋掉' },
     stun: { id: 'stun', slot: 'throw', name: '震撼彈', short: '震撼彈', icon: '🚨', nade: true, speed: 1.05, desc: '1.4 秒後爆開，8 公尺內看得到它的人 3 秒內畫面搖晃、移動和轉身變慢' },
     decoy: { id: 'decoy', slot: 'throw', name: '誘餌彈', short: '誘餌彈', icon: '🎭', nade: true, speed: 1.05, desc: '落地後 8 秒內一直發出你主武器的假槍聲，騙敵人往那邊看' },
+    // 炸彈（爆破模式，進攻方帶著的那顆）：雙手拿，排在主武器上面；在包點按住開槍或埋彈鍵埋下；可以丟給隊友
+    c4: { id: 'c4', slot: 'bomb', name: 'C4 炸彈', short: '炸彈', icon: '💣', bomb: true, fireMs: 300, speed: 1, desc: '進攻方的炸彈：到包點按住開槍（或埋彈鍵）埋下；可以丟給隊友' },
   };
   // 每個欄位可以選的武器
   const CHOICES = {

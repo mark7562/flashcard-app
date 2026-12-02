@@ -248,7 +248,7 @@
       </div>
     </section>
 
-    <div class="ver">v1.64</div>
+    <div class="ver">v1.65</div>
   </div>
 
   <!-- ===== 設定（標題畫面和遊戲中都能開） ===== -->
@@ -399,6 +399,8 @@
     <div id="killfeed"></div>
     <div id="toast"></div>
     <div id="radio"></div>
+    <div id="qr" class="hidden"></div>
+    <div id="cmdMenu" class="hidden"></div>
     <div id="matchbar">
       <div class="mb-team t0"><b id="mbScore0">0</b></div>
       <div class="mb-mid"><div id="mbTime">--:--</div><div id="mbSub"></div></div>
@@ -459,6 +461,7 @@
     <div id="stick"><div id="knob"></div></div>
     <button class="tbtn" id="btnScore">📋</button>
     <button class="tbtn" id="btnMenu">⚙</button>
+    <button class="tbtn hidden" id="btnCmd">📢</button>
     <button class="tbtn" id="btnReload">R</button>
     <button class="tbtn" id="btnJump">⤒</button>
     <button class="tbtn" id="btnFire">🔫</button>
@@ -474,6 +477,7 @@
   <script src="map.js"></script>
   <script src="weapons.js"></script>
   <script src="nades.js"></script>
+  <script src="quick.js"></script>
   <script type="module" src="game.js"></script>
 </body>
 </html>
