@@ -1998,6 +1998,8 @@ function makePersonality(level) {
   const pick = (a) => a[Math.floor(Math.random() * a.length)];
   let base = PERSONAS[+weighted(Object.fromEntries(PERSONAS.map((q, i) => [i, q.w || 1])))]; // 步槍手比較多（像真人一樣）
   if (level === 'easy' && base.fav[0] === 'sniper' && Math.random() < 0.6) base = PERSONAS[0]; // 新手比較少玩狙
+  // 衝鋒手一半愛連發的 M1014、一半愛泵動的 M87（進攻方是雙管短霰彈）
+  if (base.tag === '衝鋒手' && Math.random() < 0.5) base = { ...base, fav: ['autoshotgun', 'shotgun', 'smg'] };
   return {
     ...base,
     risk: Math.random(), // 越高越愛強起（錢不夠也硬買）
@@ -2036,6 +2038,47 @@ function compPlan(p, r) {
   if (avg < 2600 && !(P.risk > 0.75 && lossIdx < 3)) return 'eco';
   return p.money >= 1700 || P.risk > 0.5 ? 'force' : 'eco';
 }
+// ---- 聰明買槍：每把買得起的槍打分數，挑最適合「現在」的那把 ----
+// 考慮：槍本身強不強、自己的個性（愛用的槍加分）、地圖（視線長短）、攻守、隊友已經拿了什麼（不要全隊都是狙）、
+// 對面上回合有沒有錢穿甲（穿甲差的衝鋒槍、霰彈槍扣分）；最後加一點隨機，不會每回合都一樣
+const GUN_BASE = { rifle: 10, ak: 10, carbine: 9, burst: 8, aks: 7, dmr: 8.5, sniper: 8, lmg: 7.5, smg: 5.5, mac10: 5.5, shotgun: 5, autoshotgun: 5.5, sawedoff: 4 };
+const GUN_KIND = { sniper: 'scope', dmr: 'scope', lmg: 'lmg', shotgun: 'close', autoshotgun: 'close', sawedoff: 'close', smg: 'smg', mac10: 'smg' };
+const LONG_MAP = { desert: 1, metro: 0 }; // 1 = 視線很長
+function gunScore2(p, r, w, mode) {
+  const P = sideP(p, r), atk = p.team === r.attackTeam, kind = GUN_KIND[w], long = LONG_MAP[r.rules.map] ?? 0.5;
+  let s = GUN_BASE[w] ?? 5;
+  if (mode === 'force') { s -= PRICE[w] / 1000; if (kind === 'smg') s += 1.5; } // 半起／強起：便宜又能打的比較划算，衝鋒槍擊殺獎金高
+  const fi = P.fav.indexOf(w); if (fi >= 0) s += [5, 2.5, 1.5][fi] ?? 1; // 個性：愛用的槍（最愛的那把通常會贏過其他槍）
+  if (kind === 'scope') s += long * 2 - 0.5;
+  if (kind === 'close' || kind === 'smg') s += (0.5 - long) * 3;
+  if (!atk && (kind === 'scope' || kind === 'lmg')) s += 1; // 防守方架點：狙擊、機槍比較好用
+  if (atk && kind === 'lmg') s -= 1; // 進攻方要一直移動：機槍太慢
+  // 隊友已經拿了什麼
+  const mates = [...r.players.values()].filter((q) => q.team === p.team && q !== p && q.alive);
+  const has = (k) => mates.filter((q) => GUN_KIND[q.loadout.primary] === k).length;
+  if (kind === 'scope') s -= has('scope') * 5;
+  if (kind === 'lmg') s -= has('lmg') * 4;
+  if (kind === 'close') s -= has('close') * 2.5;
+  // 對面上回合贏了（大概有錢穿甲）：穿甲差的槍扣分
+  const enemyWon = r.roundLog?.length && r.roundLog.at(-1).winner === 1 - p.team;
+  if (enemyWon && (kind === 'smg' || kind === 'close')) s -= 1.5;
+  return s + (Math.random() - 0.5) * 3;
+}
+function pickGun(p, r, money, mode) {
+  const atk = p.team === r.attackTeam;
+  if (mode === 'force') money = Math.min(money, 2100); // 強起只買便宜的槍，留錢給下一回合
+  // 機槍手：買得起就拿機槍（隊上還沒有人拿的話）
+  const P = sideP(p, r);
+  if (mode === 'full' && P.fav[0] === 'lmg' && PRICE.lmg <= money && WPN.sideOk('lmg', atk)
+    && ![...r.players.values()].some((q) => q.team === p.team && q !== p && q.alive && q.loadout.primary === 'lmg')) return 'lmg';
+  let best = null, bs = -Infinity;
+  for (const w of WPN.SHOP.primary) {
+    if (!WPN.sideOk(w, atk) || PRICE[w] > money) continue;
+    const sc = gunScore2(p, r, w, mode);
+    if (sc > bs) { bs = sc; best = w; }
+  }
+  return best;
+}
 function buyList(p, r, plan) {
   const P = { ...p.bot.pers, ...sideP(p, r) }, out = [];
   let money = p.money;
@@ -2059,7 +2102,11 @@ function buyList(p, r, plan) {
     // 錢很多但手上不是自己愛用的槍：換一把（舊的丟在地上，隊友可以撿）
     if (p.loadout.primary && plan === 'full' && !P.fav.includes(p.loadout.primary) && money >= PRICE[P.fav[0]] + 1500) take(P.fav[0]);
     if (!p.loadout.primary && plan === 'full') {
-      if (!take(P.fav.find((w) => PRICE[w] <= money - 300) || null)) take(P.force.find((w) => PRICE[w] <= money) || null);
+      // 留買甲的錢（身上已經有甲就不用留）
+      const keep = p.armor && p.armor.v > 30 ? 0 : 600;
+      // 扣掉甲的錢買不起步槍：半起，挑便宜好用的（多半是衝鋒槍）
+      const mode = money - keep >= PRICE.ak ? 'full' : 'force';
+      take(pickGun(p, r, money - keep, mode) || pickGun(p, r, money, 'force'));
     }
     const a = p.armor;
     if (!a || a.v < (WPN.ECON.armor[a.kind].max * 0.6)) { if (!take(P.armor)) take('light'); }
@@ -2069,7 +2116,7 @@ function buyList(p, r, plan) {
     return out;
   }
   // 強起：買得起最好的便宜槍＋輕甲
-  take(P.force.find((w) => PRICE[w] + 300 <= money) || P.force.find((w) => PRICE[w] <= money) || null);
+  take(pickGun(p, r, money - 300, 'force') || pickGun(p, r, money, 'force'));
   take('light');
   if (Math.random() < P.nadeLove) take(P.nades[0]);
   return out;
