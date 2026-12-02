@@ -20,19 +20,19 @@ const MEMORY_MS = 800; // 敵人躲起來多久之內還算「在交戰」
 
 const LEVELS = {
   easy: {
-    label: '新手', react: [950, 1400], reactPerM: 16, reactPerRad: 520, turn: 2.4, error: 0.11, track: 0.5, head: 0.01,
+    label: '新手', partialMs: 900, react: [950, 1400], reactPerM: 16, reactPerRad: 520, turn: 2.4, error: 0.11, track: 0.5, head: 0.01,
     burst: [2, 3], pause: [650, 1100], spray: 0.25, strafe: 0, retreatHp: 0, hear: 0, flank: false,
     fov: 0.85, notice: 30, rangeFalloff: 20, speed: 4.8, spot: 0.15, guardMs: [2000, 4000], jumpy: 0, knife: 0, pistol: false, stopShot: 0.25,
     recoilComp: 0.2, nadeErr: 0.07,
   },
   normal: {
-    label: '普通', react: [520, 800], reactPerM: 12, reactPerRad: 320, turn: 3.8, error: 0.06, track: 0.9, head: 0.08,
+    label: '普通', partialMs: 550, react: [520, 800], reactPerM: 12, reactPerRad: 320, turn: 3.8, error: 0.06, track: 0.9, head: 0.08,
     burst: [3, 5], pause: [380, 650], spray: 0.18, strafe: 0.4, retreatHp: 30, hear: 24, flank: false,
     fov: 0.96, notice: 18, rangeFalloff: 30, speed: 5.8, spot: 0.45, guardMs: [3000, 6000], jumpy: 0.1, knife: 0.25, pistol: true, stopShot: 0.8,
     recoilComp: 0.5, nadeErr: 0.03,
   },
   hard: {
-    label: '老手', react: [270, 420], reactPerM: 7, reactPerRad: 200, turn: 5.5, error: 0.032, track: 2, head: 0.25,
+    label: '老手', partialMs: 350, react: [270, 420], reactPerM: 7, reactPerRad: 200, turn: 5.5, error: 0.032, track: 2, head: 0.25,
     burst: [4, 7], pause: [240, 420], spray: 0.12, strafe: 0.9, retreatHp: 35, hear: 40, flank: true,
     fov: 1.0, notice: 10, rangeFalloff: 45, speed: 6.3, spot: 0.6, guardMs: [3500, 7000], jumpy: 0.25, knife: 0.5, pistol: true, stopShot: 1,
     recoilComp: 0.75, nadeErr: 0.01,
@@ -411,8 +411,13 @@ function canSee(p, q, boxes, smokes = null, now = 0) {
   const dx = q.x - p.x, dz = q.z - p.z, l = Math.hypot(dx, dz) || 1;
   const sx = -dz / l * 0.3, sz = dx / l * 0.3; // 往對方左右兩邊各 0.3 公尺
   const pts = [[0, 1.05, 0], [0, 1.6, 0], [sx, 1.2, sz], [-sx, 1.2, -sz], [0, 0.4, 0]];
-  for (const [ox, oy, oz] of pts) if (!segmentBlocked(eye, [q.x + ox, q.y + oy, q.z + oz], boxes)) return true;
-  return false;
+  // 2：看得到胸口或頭；1：只露出肩膀（手）或腳；0：看不到
+  let part = 0;
+  for (let i = 0; i < pts.length; i++) {
+    const [ox, oy, oz] = pts[i];
+    if (!segmentBlocked(eye, [q.x + ox, q.y + oy, q.z + oz], boxes)) { if (i < 2) return 2; part = 1; }
+  }
+  return part;
 }
 // 要瞄哪裡：看得到的部位（想爆頭又看得到頭就瞄頭；身體被矮牆擋住就瞄露出來的地方）
 function aimPoint(p, q, boxes, wantHead) {
@@ -478,6 +483,8 @@ function hear(p, shooter, now, range = Infinity) {
     // 爆破模式：不離開崗位去找人；聽到包點附近有槍聲就通知隊友轉點，很近的話轉頭看
     if (shooter.team !== p.team) bombAlert(p.room, p, shooter, now);
     if (d < Math.min(c.hear || 15, 18)) { b.alert = [shooter.x, shooter.z]; b.heardAt = now; }
+    // 附近有敵人開槍：先停下來、槍口對著聲音那邊（不要繼續慢慢排點走進去被打）
+    if (shooter.team !== p.team && d < 22) b.alertHold = Math.max(b.alertHold || 0, now + rand(1200, 2400));
     return;
   }
   if (d > c.hear) return;
@@ -656,7 +663,7 @@ function think(p, r, now, dt, api) {
   b.slowK = 1;
 
   // ---- 視覺：找看得到的最近敵人 ----
-  let seen = null, bestD = Infinity;
+  let seen = null, bestD = Infinity, bestPri = Infinity, seenPart = false;
   const longGun = !!WEAPONS[p.loadout.primary]?.ads?.scope; // 拿狙擊槍：開鏡看遠的比較快發現
   const blind = (b.blindUntil || 0) > now; // 被閃光彈閃到：什麼都看不到
   b.notice = b.notice || new Map(); // 每個敵人已經在視野裡看了多久
@@ -665,16 +672,21 @@ function think(p, r, now, dt, api) {
     const dx = q.x - p.x, dz = q.z - p.z, dist = Math.hypot(dx, dz);
     // 跟玩家一樣：在畫面範圍內、沒被牆或煙擋住就看得到（沒有距離限制）
     const inView = !blind && dist < 130 && (Math.abs(angleDiff(yawTo(dx, dz), p.yaw)) < c.fov || dist < 4 || q.id === b.target);
-    if (!inView || !canSee(p, q, map.boxes, r.smokes, now)) { b.notice.delete(q.id); continue; }
+    const vis = inView ? canSee(p, q, map.boxes, r.smokes, now) : 0;
+    if (!vis) { b.notice.delete(q.id); continue; }
     // 遠處的人在畫面上很小：要看一下才注意到；在跑的人比較顯眼；被他打過、剛剛還在打的人馬上認得
     const h = q.history, n = h?.length || 0;
     const moving = n >= 3 && Math.hypot(h[n - 1].x - h[n - 3].x, h[n - 1].z - h[n - 3].z) > 0.25;
     const known = q.id === b.target || (q.id === b.lastTarget && now - b.lastSeenAt < 3000) || (b.hurtBy === q.id && now - (b.hurtAt || 0) < 2500);
-    const need = known || dist <= 25 ? 0 : (dist - 25) * c.notice * (moving ? 0.5 : 1) * (longGun ? 0.6 : 1);
+    // 只露出一隻手、一隻腳：比較難注意到（像玩家一樣要多看一下才發現）
+    const need = (known || dist <= 25 ? 0 : (dist - 25) * c.notice * (moving ? 0.5 : 1) * (longGun ? 0.6 : 1)) + (vis === 1 && !known ? c.partialMs : 0);
     const t = (b.notice.get(q.id) || 0) + dt * 1000;
     b.notice.set(q.id, t);
     if (t < need) continue;
-    if (dist < bestD) { bestD = dist; seen = q; }
+    // 正在打的人優先（不要每一格都換成「最近的那個」，換一次反應時間就要重算，好幾個人在動時會一直換、一槍都不開）
+    // 除非另一個人近很多，或剛剛打我的是他
+    const pri = dist * (q.id === b.target ? 0.6 : 1) - (b.hurtBy === q.id && now - (b.hurtAt || 0) < 1500 ? 5 : 0);
+    if (pri < bestPri) { bestPri = pri; bestD = dist; seen = q; seenPart = vis === 1; }
   }
 
   // 短期記憶：剛剛還看得到的敵人躲進掩體一下子，不馬上放下槍（瞄著最後看到的位置）
@@ -698,12 +710,13 @@ function think(p, r, now, dt, api) {
     if (b.target !== seen.id) {
       // 同一個人剛剛才看到過：反應快很多，瞄準也不用從頭來
       const again = seen.id === b.lastTarget && now - b.lastSeenAt < 2500;
+      const busy = b.state === 'engage' && now - (b.lastSeenAt || 0) < 600; // 正在跟別人對槍：已經警覺了，換目標反應比較快
       b.target = seen.id;
       // 本來就瞄著那個方向（守點預瞄）：反應快一倍
       const preAim = Math.abs(angleDiff(yawTo(seen.x - p.x, seen.z - p.z), p.yaw)) < 0.35 && (b.moveK || 0) < 0.2 ? 0.5 : 1;
       // 敵人在越後面（要轉越多），反應越慢；背後的人不會被瞬間轉身秒掉
       const turnNeed = Math.abs(angleDiff(yawTo(seen.x - p.x, seen.z - p.z), p.yaw));
-      b.reactAt = now + (again ? rand(c.react[0], c.react[1]) * 0.25 : (rand(c.react[0], c.react[1]) + bestD * c.reactPerM) * preAim + turnNeed * (c.reactPerRad || 0)) * (r.z ? 0.7 : 1);
+      b.reactAt = now + (again ? rand(c.react[0], c.react[1]) * 0.25 : (rand(c.react[0], c.react[1]) + bestD * c.reactPerM) * preAim * (busy ? 0.55 : 1) + turnNeed * (c.reactPerRad || 0)) * (r.z ? 0.7 : 1);
       if (!again) {
         // 轉身甩過去會稍微甩過頭（往轉的方向偏一點），再慢慢修回來
         const dir = Math.sign(angleDiff(yawTo(seen.x - p.x, seen.z - p.z), p.yaw));
@@ -840,6 +853,7 @@ function think(p, r, now, dt, api) {
       // 失誤改成「準心還沒對好就開槍」（看得到的偏差），開鏡後也要多瞄一下
       if (scopeGun) err = c.error * (W.bolt ? 0.3 : 0.42) * (0.5 + dist / (c.rangeFalloff * 3)); // 半自動狙擊連發快，準度給低一點
       if ((b.stunUntil || 0) > now) err *= 2.5; // 被震撼彈震到：很難瞄
+      if (seenPart) err *= 1.8; // 只露出手或腳：目標很小，比較打不準
       err *= 1 + 0.7 * Math.max(0, 1 - (now - (b.acqAt || 0)) / 450); // 剛轉過來的前幾發還沒穩
       if (W.settle && (b.moveK || 0) < 0.2) err *= Math.max(W.settle.min, 1 - W.settle.per * b.sprayN); // 輕機槍站穩越打越準
       // 槍的散布：跟玩家完全一樣（站著／移動看速度／空中），開鏡再乘上瞄準倍率
@@ -957,6 +971,8 @@ function think(p, r, now, dt, api) {
         let dGoal = Math.hypot(o.goal[0] - p.x, o.goal[1] - p.z);
         // 目標點剛好在箱子邊緣之類走不到的地方：一直貼著東西左右滑。1 秒沒有更靠近就當作到了
         const gk = o.goal[0] + ',' + o.goal[1];
+        if (b.stallRound !== r.round) { b.stallRound = r.round; b.stallKey = null; } // 上一回合的「已到達」不能帶到這一回合
+        if (b.stallDone && dGoal > 5) b.stallDone = false; // 離目標還很遠：一定不是到了
         if (b.stallKey !== gk) { b.stallKey = gk; b.stallBest = dGoal; b.stallAt = now; b.stallDone = false; }
         else if (dGoal < b.stallBest - 0.3) { b.stallBest = dGoal; b.stallAt = now; }
         else if (now - (b.fireWaitAt || 0) < 300) b.stallAt = now; // 被火擋住在等火熄：不算卡住
@@ -974,7 +990,9 @@ function think(p, r, now, dt, api) {
           // 排點：靠近可能有敵人的包點時放慢腳步，把常見的躲人位置一個一個看過去（隊友看過的就不重看）
           // 優先順序：看到敵人 > 剛被打 > 附近聽到槍聲／腳步（轉頭看聲音那邊）> 排點 > 看目標方向
           const heard = !seen && !hurt && b.alert && now - (b.heardAt || 0) < 2500;
-          if (heard) { lookYaw = yawTo(b.alert[0] - p.x, b.alert[1] - p.z); b.slowK = 0.75; }
+          // 聽到附近有槍聲：停下來預瞄那個方向（時間快不夠、要去埋拆彈時只放慢）
+          const tight = r.phaseUntil - now < 20000 || (r.bomb?.state === 'planted' && (r.bomb.explodeAt || 0) - now < 15000);
+          if (heard) { lookYaw = yawTo(b.alert[0] - p.x, b.alert[1] - p.z); b.slowK = now < (b.alertHold || 0) && !tight ? 0.08 : 0.75; }
           else if (!hurt && !seen && !o.face) { const cy = clearLook(p, b, r, map, nav, now, dt, yawTo(mx, mz)); if (cy !== null) { lookYaw = cy; b.slowK = 0.75; } }
         } else {
           // 到位：盯著敵人會來的方向（視線長的那幾個角度輪流看），不要一直左右擺
@@ -1333,9 +1351,13 @@ function bombObjective(p, b, r, nav, now) {
     // 只有真的來不及拆（拆彈要 6 秒）才退到集合點（包點外面），不會跑回出生點
     // 拆彈要多久（有拆彈器比較快）＋走過去的時間；真的來不及才退
     const needMs = (p.dkit ? WPN.ECON.kit.ms : 6000) + Math.hypot(bomb.x - p.x, bomb.z - p.z) / 6 * 1000;
-    if (left < needMs - 300 && !p.actKind && Math.hypot(bomb.x - p.x, bomb.z - p.z) > 1.3) return { goal: b.rallyPt, look: [s.c[0], s.c[1]] };
+    // 決定放棄就不要改來改去（卡在剛好來不及的邊緣會一前一後一直抖）：時間明顯夠才回頭
+    const gaveUp = b.giveUpRound === r.round && left < needMs + 1500;
+    if ((left < needMs - 300 || gaveUp) && !p.actKind && Math.hypot(bomb.x - p.x, bomb.z - p.z) > 1.3) { b.giveUpRound = r.round; return { goal: b.rallyPt, look: [s.c[0], s.c[1]] }; }
     const ready = defs.filter((q) => Math.hypot(q.x - b.rallyPt[0], q.z - b.rallyPt[1]) < 8).length;
-    const wait = left > 22000 && now - (r.botPlan.plantedAt || (r.botPlan.plantedAt = now)) < 8000 && ready < Math.min(2, defs.length);
+    // 等過一次、出發了就不要再回頭等（自己走出集合點範圍，人數又變不夠，會一前一後一直抖）
+    const wait = b.rallyGoRound !== r.round && left > 22000 && now - (r.botPlan.plantedAt || (r.botPlan.plantedAt = now)) < 8000 && ready < Math.min(2, defs.length);
+    if (!wait) b.rallyGoRound = r.round;
     if (wait) return { goal: b.rallyPt, look: [s.c[0], s.c[1]] };
     const d = Math.hypot(bomb.x - p.x, bomb.z - p.z);
     const lastChance = left < (p.dkit ? WPN.ECON.kit.ms : 6000) + 3000; // 快爆了就不管了，硬拆
@@ -1391,7 +1413,9 @@ function bombObjective(p, b, r, nav, now) {
       return { goal: b.sitePt, look: [target.c[0], target.c[1] - 15], act: canPlant ? 'plant' : null };
     }
     // 進到包點：找掩體守著入口，等拿炸彈的人來埋
-    const nearSite = Math.hypot(p.x - target.c[0], p.z - target.c[1]) < 16;
+    // 到過包點附近就去守位（守位可能在 16 公尺外：不然會在「去包點／去守位」之間每一格切換，原地抖）
+    if (Math.hypot(p.x - target.c[0], p.z - target.c[1]) < 16) b.nearSiteKey = r.round + plan.site;
+    const nearSite = b.nearSiteKey === r.round + plan.site;
     return nearSite ? { goal: b.prePost, look: b.preLook } : { goal: b.sitePt, look: [target.c[0], target.c[1] - 15] };
   }
   // ---- 防守方 ----
@@ -1415,6 +1439,26 @@ function bombObjective(p, b, r, nav, now) {
     if (!F.ent) { const ent = [...map.entries[F.site]].sort((a, c) => Math.hypot(a[0] - F.pt[0], a[1] - F.pt[1]) - Math.hypot(c[0] - F.pt[0], c[1] - F.pt[1])); F.ent = ent[0]; }
     return { goal: F.ent, look: site(F.site).c };
   }
+  // 太安靜：開局 30～40 秒都沒有任何情報 → 派一個人去守得最少的包點看一下（對方可能悄悄打那邊）
+  if (!alertOn && !(plan.alertAt > plan.start) && b.level !== 'easy') {
+    plan.checkAt ||= plan.start + rand(30000, 40000);
+    if (now > plan.checkAt) {
+      if (plan.checker === undefined) {
+        const defs = [...r.players.values()].filter((q) => q.alive && q.bot && q.team === p.team && !q.bot.flank && !q.bot.forward);
+        const cnt = (id) => defs.filter((q) => q.bot.role === id).length;
+        const ids = map.sites.map((x) => x.id).sort((a2, c2) => cnt(a2) - cnt(c2) || Math.random() - 0.5);
+        const to = ids[0], from = defs.filter((q) => q.bot.role !== to).sort((a2, c2) => (q2 => q2.bot.role === 'mid' ? 1 : 0)(c2) - (q2 => q2.bot.role === 'mid' ? 1 : 0)(a2) || cnt(c2.bot.role) - cnt(a2.bot.role) || (c2.bot.pers?.risk || 0) - (a2.bot.pers?.risk || 0));
+        plan.checker = from[0]?.id ?? null; plan.checkSite = to;
+        if (from[0]) radio(r, from[0], 'check', `${to} 點太安靜了，我去看一下`, now);
+      }
+      if (plan.checker === p.id) {
+        const pool = pos.inside[plan.checkSite];
+        if (!b.chkPt || b.chkRound !== r.round) { b.chkRound = r.round; b.chkPt = pool[Math.floor(Math.random() * pool.length)]; }
+        const ent = map.entries[plan.checkSite];
+        return { goal: b.chkPt, look: ent[Math.floor(now / 2500) % ent.length] };
+      }
+    }
+  }
   // 回防：隊友（包括真人）在某個包點跟敵人交火、陣亡 → 大部分人過去支援；
   // 每個包點留最穩的那個人守（避免被假打騙走），新手不會留人
   let role = b.role;
@@ -1435,7 +1479,7 @@ function bombObjective(p, b, r, nav, now) {
   if (role === b.role) {
     // 守點：交火過（或被打）之後換個位置，不會一整回合站同一點
     const pool = role === 'mid' ? pos.mid : pos.inside[role];
-    const moved = ((b.lastSeenAt || 0) > b.holdSetAt || (b.hurtAt || 0) > b.holdSetAt) && now - Math.max(b.lastSeenAt || 0, b.hurtAt || 0) > 2500 && now - b.holdSetAt > 4000;
+    const moved = ((b.lastSeenAt || 0) > b.holdSetAt || (b.hurtAt || 0) > b.holdSetAt || (b.mateHurtAt || 0) > b.holdSetAt) && now - Math.max(b.lastSeenAt || 0, b.hurtAt || 0, b.mateHurtAt || 0) > 2500 && now - b.holdSetAt > 4000;
     if (moved && !b.retakeHold && pool.length > 1) {
       const far = pool.filter((h) => Math.hypot(h[0] - b.holdPt[0], h[1] - b.holdPt[1]) > 4);
       b.holdPt = (far.length ? far : pool)[Math.floor(Math.random() * (far.length || pool.length))];
@@ -1731,9 +1775,12 @@ function support(p, b, r, now, carrier) {
   const f = r.botPlan?.fight?.[p.team];
   if (!f || f.id === p.id || now - f.t > 3000 || carrier || p.actKind || b.atkRole === 'lurk' || b.level === 'easy') return null;
   const mates = [...r.players.values()].filter((q) => q.alive && q.team === p.team).length;
-  if (!f.human && mates > 2) return null; // 機器人之間本來就會互相報位置；真人隊友在打、或剩沒幾個人時才特地過去
   const d = Math.hypot(f.x - p.x, f.z - p.z);
-  if (d < 5 || d > (mates <= 2 ? 60 : 28)) return null;
+  // 機器人之間本來就會互相報位置；真人隊友在打、剩沒幾個人、或就在旁邊（18 公尺內）打起來才特地過去
+  if (!f.human && mates > 2 && d > 18) return null;
+  const was = now - (b.supAt || 0) < 300; // 剛剛就在支援：範圍放寬一點，不要在邊界上一進一出
+  if (d < (was ? 3 : 5) || d > (mates <= 2 ? 60 : 28) + (was ? 10 : 0)) return null;
+  b.supAt = now;
   // 走到隊友旁邊一點（不要擠在同一個位置）
   const k = Math.min(1, 3 / d);
   return { goal: [f.x + (p.x - f.x) * k, f.z + (p.z - f.z) * k], look: [f.ex, f.ez] };
@@ -1754,6 +1801,14 @@ function contact(r, a, v, now) {
   if (!enemy) return;
   teamSaw(r, 1 - r.attackTeam, enemy, now);
   intel(r, enemy, now);
+  // 隊友在附近（25 公尺內）被打、被打死：旁邊的機器人轉頭看打過來的方向、停一下，之後換個位置守（不會無動於衷）
+  if (a.team === v.team) return;
+  for (const q of r.players.values()) {
+    if (!q.bot || !q.alive || q === v || q.team !== v.team || q.bot.state === 'engage') continue;
+    if (Math.hypot(q.x - v.x, q.z - v.z) > 25) continue;
+    q.bot.alert = [a.x, a.z]; q.bot.heardAt = now; q.bot.mateHurtAt = now;
+    q.bot.alertHold = Math.max(q.bot.alertHold || 0, now + rand(1000, 2000));
+  }
 }
 function bombAlert(r, p, q, now) {
   if (WPN.isBombMode(r.mode)) teamSaw(r, p.team, q, now);
