@@ -34,7 +34,7 @@ const me = {
   combo: 0, heavyAt: 0, lastHeavy: false, lastDry: 0, meleeHitAt: 0,
   reloadStart: 0, reloadBase: 0, adsHeld: false, adsToggled: false, adsK: 0, adsOn: false,
   nadesLeft: { throw1: 1, throw2: 1 }, prevWeapon: 'primary', nadeHold: null, nadeNear: false,
-  acting: null, flashUntil: 0, flashMs: 0, stunUntil: 0,
+  acting: null, flashUntil: 0, flashMs: 0, flashSide: 0, stunUntil: 0,
 };
 // 目前模式能拿的欄位（爆破模式多了兩個投擲物）
 const isRounds = () => !!room && room.mode !== 'tdm';
@@ -381,6 +381,7 @@ function updateNadeArc(now) {
 
 // ---------- 閃光彈：自己有沒有被閃到（看視線、角度、距離） ----------
 let shake = 0;
+let flashBgSide = 0; // 白畫面目前畫的是哪一側（0 全螢幕、1 右、-1 左）
 const actors = new Map(); // 誰正在埋彈／拆彈：id -> { kind, at, ms }
 function selfFlash(pos) {
   const cfg = NADE.NADES.flash;
@@ -393,7 +394,15 @@ function selfFlash(pos) {
   const base = ang < 0.9 ? cfg.full : ang < 1.7 ? cfg.side : cfg.back;
   const ms = base * (1 - (d / cfg.range) * 0.5);
   const now = performance.now();
-  if (now + ms > me.flashUntil) { me.flashUntil = now + ms; me.flashMs = ms; }
+  // 正面：全螢幕白；側面／背後：只有靠近閃光那一側白（左或右）
+  const toP = p.clone().sub(eye).normalize();
+  const right = new THREE.Vector3().crossVectors(camDir, camera.up).normalize();
+  const side = ang < 0.9 ? 0 : right.dot(toP) >= 0 ? 1 : -1;
+  if (now + ms > me.flashUntil) {
+    // 還在全白的時候又被側閃：維持全白
+    if (!(side && me.flashSide === 0 && me.flashUntil > now)) me.flashSide = side;
+    me.flashUntil = now + ms; me.flashMs = ms;
+  }
   if (ms > 1000) sfx('ringing', 0.5);
 }
 // 炸彈狀態更新：地上的炸彈模型、倒數
@@ -3303,6 +3312,10 @@ function frame() {
     // 閃光彈：白畫面，最後一秒慢慢退掉
     const fl = now < me.flashUntil ? Math.min(1, (me.flashUntil - now) / 900) : 0;
     $('flashOverlay').style.opacity = fl.toFixed(3);
+    if (fl > 0 && flashBgSide !== me.flashSide) {
+      flashBgSide = me.flashSide;
+      $('flashOverlay').style.background = !flashBgSide ? '#fff' : `linear-gradient(to ${flashBgSide > 0 ? 'left' : 'right'}, #fff 0%, #fff 30%, rgba(255,255,255,0) 80%)`;
+    }
     document.body.classList.toggle('flashed', fl > 0.15); // 白畫面上按鈕改成深色，才看得到
     // 站在煙裡面：整個畫面一片灰（越靠近煙的中心越濃），跟伺服器「看不看得到」的範圍一致
     let inSmoke = 0;

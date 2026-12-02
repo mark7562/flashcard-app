@@ -23,6 +23,7 @@ const { WEAPONS } = WPN;
 // 衝鋒槍、霰彈槍 20、手槍 25、沙鷹／左輪 35，步槍、狙擊槍、輕機槍不限
 const COMFORT = { smg: 20, mac10: 20, p90: 22, mpistol: 20, shotgun: 20, autoshotgun: 20, sawedoff: 20, pistol: 25, tt33: 25, deagle: 35, revolver: 35 };
 const MEMORY_MS = 800; // 敵人躲起來多久之內還算「在交戰」
+const SMOKE_SPRAY = { easy: 0.15, normal: 0.6, hard: 0.9 }; // 敵人鑽進煙裡：會朝煙裡點射的機率
 
 const LEVELS = {
   easy: {
@@ -694,7 +695,9 @@ function think(p, r, now, dt, api) {
     if (q.team === p.team || !q.alive) { b.notice.delete(q.id); continue; }
     const dx = q.x - p.x, dz = q.z - p.z, dist = Math.hypot(dx, dz);
     // 跟玩家一樣：在畫面範圍內、沒被牆或煙擋住就看得到（沒有距離限制）
-    const inView = !blind && dist < 130 && (Math.abs(angleDiff(yawTo(dx, dz), p.yaw)) < c.fov || dist < 4 || q.id === b.target);
+    // 側面被閃：靠近閃光那一側（左右 70 度內）看不到，另一側還看得到
+    const sideBlind = b.sideBlind && b.sideBlind.until > now && Math.abs(angleDiff(yawTo(dx, dz), b.sideBlind.yaw)) < 1.2;
+    const inView = !blind && !sideBlind && dist < 130 && (Math.abs(angleDiff(yawTo(dx, dz), p.yaw)) < c.fov || dist < 4 || q.id === b.target);
     const vis = inView ? canSee(p, q, map.boxes, r.smokes, now) : 0;
     if (!vis) { b.notice.delete(q.id); continue; }
     // 遠處的人在畫面上很小：要看一下才注意到；在跑的人比較顯眼；被他打過、剛剛還在打的人馬上認得
@@ -714,7 +717,16 @@ function think(p, r, now, dt, api) {
 
   // 短期記憶：剛剛還看得到的敵人躲進掩體一下子，不馬上放下槍（瞄著最後看到的位置）
   let mem = null;
-  if (!seen && b.state === 'engage' && b.target && now - b.lastSeenAt < MEMORY_MS) {
+  // 敵人是鑽進煙裡不見的（中間沒有牆、只有煙）：會的人（看難度）朝最後看到的位置點射幾組，記憶延長到 2 秒
+  if (!seen && b.state === 'engage' && b.target && b.lastSeen && b.ssKey !== b.lastSeenAt && now - b.lastSeenAt >= MEMORY_MS * 0.5) {
+    b.ssKey = b.lastSeenAt;
+    const ls = [b.lastSeen[0], (b.lastSeen[2] ?? p.y) + 1.2, b.lastSeen[1]], ey = [p.x, p.y + 1.6, p.z];
+    const inSmoke = r.smokes?.length && !segmentBlocked(ey, ls, map.boxes) && NADE.segSmoke(ey, ls, r.smokes, now);
+    b.ssGroups = inSmoke && Math.random() < (SMOKE_SPRAY[b.level] ?? 0.5) ? randInt(2, 3) : 0;
+    b.ssShots = 0;
+  }
+  const smokeMem = (b.ssGroups || 0) > 0 && b.ssKey === b.lastSeenAt && now - b.lastSeenAt < 2000;
+  if (!seen && b.state === 'engage' && b.target && (now - b.lastSeenAt < MEMORY_MS || smokeMem)) {
     const q = r.players.get(b.target);
     if (q && q.alive) mem = { id: q.id, x: b.lastSeen[0], z: b.lastSeen[1], y: b.lastSeen[2] };
   }
@@ -739,7 +751,10 @@ function think(p, r, now, dt, api) {
       const preAim = Math.abs(angleDiff(yawTo(seen.x - p.x, seen.z - p.z), p.yaw)) < 0.35 && (b.moveK || 0) < 0.2 ? 0.5 : 1;
       // 敵人在越後面（要轉越多），反應越慢；背後的人不會被瞬間轉身秒掉
       const turnNeed = Math.abs(angleDiff(yawTo(seen.x - p.x, seen.z - p.z), p.yaw));
-      b.reactAt = now + (again ? rand(c.react[0], c.react[1]) * 0.25 : (rand(c.react[0], c.react[1]) + Math.min(bestD, REACT_FAR) * c.reactPerM) * preAim * (busy ? 0.55 : 1) + turnNeed * (c.reactPerRad || 0)) * (r.z ? 0.7 : 1);
+      // 提前開火：剛聽到他在那邊動、或幾秒前才在那邊看到他 → 知道他會從那裡出來，一露頭就打（新手不會）
+      const near5 = (pt) => pt && Math.hypot(seen.x - pt[0], seen.z - pt[1]) < 5;
+      const expect = b.level !== 'easy' && !again && ((now - (b.heardAt || 0) < 3000 && near5(b.alert)) || (seen.id === b.lastTarget && now - b.lastSeenAt < 6000 && near5(b.lastSeen)));
+      b.reactAt = now + (again ? rand(c.react[0], c.react[1]) * 0.25 : (rand(c.react[0], c.react[1]) + Math.min(bestD, REACT_FAR) * c.reactPerM) * preAim * (busy ? 0.55 : 1) * (expect ? 0.45 : 1) + turnNeed * (c.reactPerRad || 0)) * (r.z ? 0.7 : 1);
       if (!again) {
         // 轉身甩過去會稍微甩過頭（往轉的方向偏一點），再慢慢修回來
         const dir = Math.sign(angleDiff(yawTo(seen.x - p.x, seen.z - p.z), p.yaw));
@@ -955,6 +970,18 @@ function think(p, r, now, dt, api) {
       } else {
         b.nextShotAt = now + Math.max(W.fireMs, 60) * (p.weapon === "secondary" ? 1.4 : 1);
       }
+    }
+    // 對煙裡點射：2～4 發一組，組跟組之間停一下；越久越不準；子彈不到半個彈匣就不射（留著打出來的人）
+    if (!vis && smokeMem && !W.melee && !scopeGun && W.mag && ammo >= W.mag * 0.5 && !p.reloadUntil && !p.actKind && now >= b.nextShotAt && aligned) {
+      if (!b.ssShots) b.ssShots = randInt(2, 4);
+      const err = c.error * 2 + (now - b.lastSeenAt) / 1000 * 0.04;
+      const sy = p.yaw + randn() * err, sp0 = p.pitch + randn() * err * 0.6, cp = Math.cos(sp0);
+      api.shoot(p, { d: [-Math.sin(sy) * cp, Math.sin(sp0), -Math.cos(sy) * cp], o: [p.x, eyeY, p.z], s: (Math.random() * 1e9) | 0, m: +(b.moveK || 0).toFixed(2) });
+      r.stats?.smokeShot?.(p);
+      b.haltUntil = now + Math.max(W.fireMs, 60) + 140;
+      b.ssShots -= 1;
+      if (b.ssShots > 0) b.nextShotAt = now + Math.max(W.fireMs, 90);
+      else { b.ssGroups -= 1; b.nextShotAt = now + rand(400, 750); }
     }
     if (c.strafe > 0 && now >= b.strafeUntil) {
       // 爆破模式守點的人：站穩守住角度，比較少左右閃
@@ -1779,6 +1806,7 @@ function flashOk(r, p, t, now, kind = 'flash') {
 // 閃光／震撼在 pt 爆開：會不會閃到自己人（包括丟的人自己）
 // 看得到爆點、在範圍內、而且大致面向那邊（或面向 faceTo：衝點的人會看著包點）才算會被閃到
 function flashesMates(r, p, pt, kind, faceTo) {
+  // 只擋「會正面全白」的情況；側面被閃只會白半邊，可以接受（faceTo 參數保留不用）
   const boxes = MAP.get(r.rules.map).boxes;
   const fuse = (NADE.NADES[kind]?.fuse || 1400) / 1000;
   for (const q of r.players.values()) {
@@ -1790,12 +1818,12 @@ function flashesMates(r, p, pt, kind, faceTo) {
     for (const [x, z] of [[q.x, q.z], [q.x + vx * fuse, q.z + vz * fuse]]) {
       const eye = [x, q.y + 1.6, z];
       const d = Math.hypot(pt[0] - eye[0], pt[1] - eye[1], pt[2] - eye[2]);
-      if (kind === 'stun') { if (d < NADE.NADES.stun.radius + 1 && !segmentBlocked(pt, eye, boxes)) return true; continue; }
+      if (kind === 'stun') { if (d < NADE.NADES.stun.radius + 1 && !segmentBlocked(pt, eye, boxes)) { r.stats?.flashVeto?.('stun'); return true; } continue; }
       if (d > NADE.NADES.flash.range || segmentBlocked(pt, eye, boxes)) continue;
-      if (q === p) return true; // 丟的人自己看得到爆點：丟完一定還看著那邊
+      if (q === p) { r.stats?.flashVeto?.('self'); return true; } // 丟的人自己看得到爆點：丟完一定還看著那邊
       const toPt = yawTo(pt[0] - x, pt[2] - z);
-      const ang = Math.min(Math.abs(angleDiff(q.yaw, toPt)), faceTo ? Math.abs(angleDiff(yawTo(faceTo[0] - x, faceTo[1] - z), toPt)) : 9, n >= 2 && Math.hypot(vx, vz) > 1 ? Math.abs(angleDiff(yawTo(vx, vz), toPt)) : 9);
-      if (ang < 1.0 || (ang < 1.8 && d < 20)) return true; // 正面 30 公尺內、側面 20 公尺內都會白畫面超過 1 秒
+      const ang = Math.min(Math.abs(angleDiff(q.yaw, toPt)), n >= 2 && Math.hypot(vx, vz) > 1 ? Math.abs(angleDiff(yawTo(vx, vz), toPt)) : 9);
+      if (ang < 1.0) { r.stats?.flashVeto?.('mateFront'); return true; }
     }
   }
   return false;

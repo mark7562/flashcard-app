@@ -1549,9 +1549,12 @@ function detonate(r, n, now) {
     // 機器人：看著閃光就看不見（真人的白畫面由瀏覽器自己算）
     for (const q of r.players.values()) {
       if (!q.alive || !q.bot) continue;
-      const ms = flashMs(r, q, x, y, z);
-      if (ms > 0) q.bot.blindUntil = now + ms;
-      if (ms > 0) r.stats?.flashed?.(owner, q, ms);
+      const [ms, full] = flashMs(r, q, x, y, z);
+      if (ms <= 0) continue;
+      // 正面：全白什麼都看不到；側面／背後：只有靠近閃光那一側看不到（跟真人畫面一樣）
+      if (full) q.bot.blindUntil = now + ms;
+      else q.bot.sideBlind = { until: now + ms, yaw: Math.atan2(-(x - q.x), -(z - q.z)) };
+      r.stats?.flashed?.(owner, q, ms, full);
     }
   } else if (n.kind === 'smoke') {
     const sm = { id: n.nid, x, y: Math.max(0, y - 0.1), z, at: now };
@@ -1585,12 +1588,12 @@ function flashMs(r, q, x, y, z) {
   const cfg = NADE.NADES.flash;
   const eye = [q.x, q.y + 1.6, q.z];
   const dx = x - eye[0], dy = y - eye[1], dz = z - eye[2], d = Math.hypot(dx, dy, dz);
-  if (d > cfg.range || !los(r, [x, y + 0.1, z], eye)) return 0;
+  if (d > cfg.range || !los(r, [x, y + 0.1, z], eye)) return [0, false];
   const cp = Math.cos(q.pitch);
   const fx = -Math.sin(q.yaw) * cp, fy = Math.sin(q.pitch), fz = -Math.cos(q.yaw) * cp;
   const ang = Math.acos(Math.max(-1, Math.min(1, (fx * dx + fy * dy + fz * dz) / (d || 1))));
   const base = ang < 0.9 ? cfg.full : ang < 1.7 ? cfg.side : cfg.back;
-  return Math.round(base * (1 - (d / cfg.range) * 0.5));
+  return [Math.round(base * (1 - (d / cfg.range) * 0.5)), ang < 0.9];
 }
 function nadeTick(r, now) {
   for (let i = r.nades.length - 1; i >= 0; i--) {
