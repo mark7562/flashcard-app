@@ -220,7 +220,8 @@ input[type="range"]::-moz-range-thumb { width: 18px; height: 18px; border: 0; bo
   position: fixed; inset: 0; display: flex; align-items: center; justify-content: center;
   background: rgba(7, 4, 24, 0.7); backdrop-filter: blur(4px); z-index: 30; padding: 16px;
 }
-#paused .menu { width: 100%; margin-top: 0; }
+#paused .menu, #reconn .menu { width: 100%; margin-top: 0; }
+#reconn { z-index: 40; }
 
 /* 矮螢幕（手機橫放） */
 @media (max-height: 520px) {
@@ -1005,3 +1006,11 @@ body:has(#btnPick:not(.hidden)) #qr, body:has(#btnPick:not(.hidden)) #cmdMenu { 
 .news li { margin: 3px 0; }
 .news li b { color: var(--text); }
 .news code { font-size: 12px; color: #7dffa8; }
+
+/* 小地圖：左上角（手機在左上那排按鈕下面）；開著的時候，換套裝提示、無線電往旁邊／下面讓 */
+#radar { position: absolute; left: max(10px, env(safe-area-inset-left)); top: max(10px, env(safe-area-inset-top)); pointer-events: none; z-index: 1; }
+body.touch #radar { top: max(100px, calc(env(safe-area-inset-top) + 92px)); }
+#radar.hidden { display: none; }
+body.radar-on #kitChip { left: calc(max(10px, env(safe-area-inset-left)) + var(--rad, 0px) + 10px); }
+body.radar-on #radio { top: max(34%, calc(var(--rad, 0px) + 22px)); }
+body.radar-on.touch #radio { top: calc(max(100px, calc(env(safe-area-inset-top) + 92px)) + var(--rad, 0px) + 10px); }

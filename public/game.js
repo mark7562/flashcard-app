@@ -1,6 +1,7 @@
 // 方塊戰場 Block Arena — 瀏覽器端
 import * as THREE from 'three';
-import { makeFigure, makeDropModel } from './figure.js';
+import { makeFigure, makeDropModel, hex } from './figure.js';
+import { createRadar } from './radar.js';
 import { settings, onSettingsChange, setSetting, profile, IS_TOUCH, loadouts, saveLoadouts, activeKit, drawCrosshair } from './settings.js';
 import { renderKitCards, initLoadout } from './loadout.js';
 import { initAudio, setVolumes, sfx, beep, uiStart, uiClick, playKill, playHit, setHitVolume } from './audio.js';
@@ -80,6 +81,7 @@ let curMap = MAP.get('arena');
 const warmed = new Set();
 function setWorld(id, night) {
   curMap = world.use(id, night);
+  radar.setMap(curMap);
   // 第一次進這張地圖：先把投擲物、炸彈的材質編譯好，免得第一次丟的時候卡一下
   if (!warmed.has(id + night)) { warmed.add(id + night); setTimeout(() => { effects.warm(renderer); warmShots(); }, 0); }
 }
@@ -180,6 +182,7 @@ function physics(dt) {
   if (pressed('right')) fx += 1;
   fx += moveVec.x; fz += moveVec.y;
   if (me.acting) { fx = fz = 0; jumpQueued = false; } // 埋彈、拆彈時不能動
+  if (reconn) { fx = fz = 0; jumpQueued = false; } // 斷線中：機器人在代打，自己這邊不能動
   const len = Math.hypot(fx, fz);
   if (len > 1) { fx /= len; fz /= len; }
   const sin = Math.sin(me.yaw), cos = Math.cos(me.yaw);
@@ -583,13 +586,66 @@ function segBlocked(o, t) {
   }
   return false;
 }
-function canSee(g, now) {
-  const o = [camera.position.x, camera.position.y, camera.position.z], smokes = effects.smokeList();
-  for (const h of [1.6, 1.05, 0.4]) {
+function canSee(g, now, o = [camera.position.x, camera.position.y, camera.position.z], hs = [1.6, 1.05, 0.4]) {
+  const smokes = effects.smokeList();
+  for (const h of hs) {
     const t = [g.x, g.y + h, g.z];
     if (!segBlocked(o, t) && !NADE.segSmoke(o, t, smokes, now)) return true;
   }
   return false;
+}
+// ---------- 小地圖 ----------
+const radar = createRadar($('radar'));
+const RADAR_PX = { s: [104, 150], m: [124, 180], l: [150, 220] }; // [手機, 電腦] 的直徑
+const RADAR_RANGE = 30; // 看得到周圍幾公尺
+let radarAt = 0, spotAt = 0, radarSize = 0;
+const spotted = new Map(); // 敵人 id -> { x, z, at, now }（被自己或隊友看到的位置）
+function updateRadar(now, spec) {
+  if (now < radarAt) return;
+  radarAt = now + 50;
+  const on = playing && settings.radar !== 'off' && !replay;
+  document.body.classList.toggle('radar-on', on);
+  $('radar').classList.toggle('hidden', !on);
+  if (!on) { spotted.clear(); return; }
+  const px = (RADAR_PX[settings.radar] || RADAR_PX.m)[IS_TOUCH ? 0 : 1];
+  if (px !== radarSize) { radarSize = px; radar.resize(px); document.body.style.setProperty('--rad', px + 'px'); }
+  // 中心：自己；死掉觀戰時是被觀戰的人
+  let ce = { x: me.x, z: me.z, yaw: me.yaw };
+  if (!me.alive && spec) { const g = spec[1].group.position; ce = { x: g.x, z: g.z, yaw: spec[1].yaw }; }
+  // 敵人有沒有被看到：自己或任何一個活著的隊友看得到（每 0.15 秒算一次）
+  if (now >= spotAt) {
+    spotAt = now + 150;
+    const eyes = [];
+    if (me.alive) eyes.push([me.x, me.y + EYE, me.z]);
+    for (const r of remotes.values()) if (r.alive && !r.corpse && r.team === me.team) { const g = r.group.position; eyes.push([g.x, g.y + EYE, g.z]); }
+    for (const [id, r] of remotes) {
+      if (r.team === me.team) continue;
+      const sp = spotted.get(id);
+      if (!r.alive || r.corpse) { spotted.delete(id); continue; }
+      const g = r.group.position;
+      const seen = eyes.some((e) => Math.hypot(e[0] - g.x, e[2] - g.z) < 90 && canSee(g, now, e, [1.5, 0.9]));
+      if (seen) spotted.set(id, { x: g.x, z: g.z, at: now, now: true });
+      else if (sp) sp.now = false;
+    }
+  }
+  const enemies = [], mates = [];
+  for (const [id, r] of remotes) {
+    if (!r.alive || r.corpse) continue;
+    const g = r.group.position;
+    if (r.team === me.team) { mates.push({ x: g.x, z: g.z, yaw: r.yaw || 0, color: hex(MAP.teams[r.team]?.color ?? 0xffffff) }); continue; }
+    const sp = spotted.get(id);
+    if (!sp) continue;
+    if (sp.now) enemies.push({ x: g.x, z: g.z, a: 1 });
+    else { const age = now - sp.at; if (age < 3000) enemies.push({ x: sp.x, z: sp.z, a: 0.85 * (1 - age / 3000) }); else spotted.delete(id); }
+  }
+  // 炸彈：只有進攻方看得到
+  let bomb = null;
+  const b = room?.bomb;
+  if (b && amAtk()) {
+    if (b.st === 'carried' && b.carrier !== me.id) { const r = remotes.get(b.carrier); if (r?.alive) bomb = { x: r.group.position.x, z: r.group.position.z }; }
+    else if (b.st === 'dropped' || b.st === 'planted') bomb = { x: b.x, z: b.z, planted: b.st === 'planted' };
+  }
+  radar.draw({ me: ce, range: RADAR_RANGE, mates, enemies, bomb });
 }
 // 刀砍到牆會有金屬聲（砍到人的聲音等伺服器回報命中再播）
 function meleeSound(range, delay) {
@@ -1095,22 +1151,73 @@ function frozen(now = performance.now()) {
   return room.phase === 'loading' || now < freezeEnd || (room.phase === 'freeze' && !freezeEnd);
 }
 
-function connect() {
-  setStatus('連線中…');
+// 斷線重連用的身分碼：存在手機裡，連回來時伺服器靠它認出你是誰
+const TOKEN = (() => {
+  const mk = () => (Math.random().toString(36).slice(2) + Math.random().toString(36).slice(2)).slice(0, 24);
+  try {
+    let t = localStorage.getItem('ba-token');
+    if (!t || !/^[a-z0-9]{8,40}$/i.test(t)) { t = mk(); localStorage.setItem('ba-token', t); }
+    return t;
+  } catch { return mk(); }
+})();
+let reconn = null; // 對戰中斷線：{ until } → 每 2 秒試著連回去
+function connect(resume = false) {
+  if (!resume) setStatus('連線中…');
   const url = (location.protocol === 'https:' ? 'wss://' : 'ws://') + location.host;
-  ws = new WebSocket(url);
-  ws.onopen = () => send({ t: 'hello', name: profile.name.trim(), color: profile.color });
-  ws.onmessage = (ev) => handle(JSON.parse(ev.data));
-  ws.onclose = () => {
+  const sock = new WebSocket(url);
+  ws = sock;
+  sock.onopen = () => send({ t: 'hello', name: profile.name.trim(), color: profile.color, token: TOKEN });
+  sock.onmessage = (ev) => handle(JSON.parse(ev.data));
+  sock.onclose = () => {
+    if (ws !== sock) return;
     const was = helloed;
     helloed = false;
-    room = null;
     ws = null;
+    // 對戰打到一半斷線：先不要退出，試著連回去（伺服器會幫你留位置 2 分鐘，機器人先代打）
+    if (reconn || (was && playing && room?.state === 'playing')) { reconnLater(); return; }
+    room = null;
     if (playing) exitMatch();
     roster.clear();
     showTitle(was ? '和伺服器的連線中斷了，請重新進入' : '連不上伺服器，請稍後再試', 'scrMain');
   };
 }
+function reconnLater() {
+  const now = performance.now();
+  if (!reconn) {
+    reconn = { until: now + 110000 };
+    firing = false;
+    for (const k in keys) keys[k] = false;
+    if (me.acting) me.acting = null;
+    $('reconn').classList.remove('hidden');
+  }
+  if (now > reconn.until) {
+    reconn = null;
+    $('reconn').classList.add('hidden');
+    room = null;
+    if (playing) exitMatch();
+    roster.clear();
+    showTitle('和伺服器的連線中斷了，請重新進入', 'scrMain');
+    return;
+  }
+  $('reconnLeft').textContent = `還會再試 ${Math.ceil((reconn.until - now) / 1000)} 秒`;
+  clearTimeout(reconn.timer);
+  reconn.timer = setTimeout(() => { if (reconn && !ws) connect(true); }, 2000);
+}
+// 手機切回 App、網路恢復：馬上試一次，不用等
+const reconnNow = () => { if (reconn && !ws) { clearTimeout(reconn.timer); connect(true); } };
+document.addEventListener('visibilitychange', () => { if (!document.hidden) reconnNow(); });
+window.addEventListener('online', reconnNow);
+$('reconnQuit').addEventListener('click', () => {
+  if (!reconn) return;
+  clearTimeout(reconn.timer);
+  reconn = null;
+  $('reconn').classList.add('hidden');
+  if (ws) { const s = ws; ws = null; s.close(); }
+  room = null;
+  if (playing) exitMatch();
+  roster.clear();
+  showTitle('', 'scrMain');
+});
 
 // 標題畫面按「開始遊戲」→ 進大廳
 function openLobby() {
@@ -1892,13 +1999,24 @@ function updateMatchbar(now) {
 
 function handle(m) {
   switch (m.t) {
-    case 'hello':
+    case 'hello': {
       if (checkVersion(m.v)) return;
+      const back = !!reconn;
+      if (reconn) {
+        clearTimeout(reconn.timer);
+        reconn = null;
+        $('reconn').classList.add('hidden');
+        if (playing) exitMatch(); // 重新進場：伺服器會把房間、自己的狀態整個重送一次
+        if (!m.resumed) { room = null; roster.clear(); }
+      }
       me.id = m.id;
       helloed = true;
       setStatus('');
       if (!room) go('scrLobby');
+      if (back && !m.resumed) { showTitle('', 'scrLobby'); $('lobbyStatus').textContent = '斷線太久，比賽的位置已經沒有了'; }
+      if (back && m.resumed) toast('已重新連線 ✅');
       break;
+    }
     case 'rooms':
       renderRooms(m.rooms);
       break;
@@ -1917,12 +2035,19 @@ function handle(m) {
       break;
     case 'respawn':
       if (m.id === me.id) {
-        Object.assign(me, { x: m.x, y: m.y, z: m.z, yaw: m.yaw, pitch: 0, vx: 0, vy: 0, vz: 0, seq: m.seq, hp: 100, alive: true, reloadEnd: 0 });
-        me.kitUntil = performance.now() + KIT_MS;
+        Object.assign(me, { x: m.x, y: m.y, z: m.z, yaw: m.yaw, pitch: 0, vx: 0, vy: 0, vz: 0, seq: m.seq, hp: m.hp ?? 100, alive: true, reloadEnd: 0 });
+        me.kitUntil = m.resume ? 0 : performance.now() + KIT_MS; // 斷線連回來：不是重生，不能換套裝
         me.firedSince = false;
-        me.leftSpawn = false;
+        me.leftSpawn = !!m.resume;
         kitOpen = false;
         applyKit(m.kit || activeKit());
+        if (m.resume) {
+          // 接回代打機器人的狀態：子彈、投擲物、手上拿的
+          for (const k in m.ammo || {}) if (me.ammoBy[k] !== undefined) me.ammoBy[k] = m.ammo[k];
+          for (const k in m.nades || {}) me.nadesLeft[k] = m.nades[k];
+          if (m.w && me.kit[m.w]) { me.weapon = m.w; me.prevWeapon = m.w; showWeapon(me.id, heldId()); }
+          if (!document.pointerLockElement && !IS_TOUCH) { $('pauseHint').textContent = '已重新連線！按「繼續」回到戰鬥。'; $('paused').classList.remove('hidden'); }
+        }
         $('death').classList.add('hidden');
         $('spectate').classList.add('hidden');
         updateHp(); updateAmmo();
@@ -3194,6 +3319,7 @@ function frame() {
       camera.lookAt(0, 0, 0);
     }
   }
+  updateRadar(now, spec);
 
   // 鏡頭與槍的晃動
   me.recoil = Math.max(0, me.recoil - dt * 3);

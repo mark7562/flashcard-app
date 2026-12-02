@@ -16,6 +16,7 @@ const DEFAULTS = {
   invertY: false, // 反轉上下
   aimAssist: IS_TOUCH ? 'low' : 'off', // 瞄準輔助：off / low / high
   autoPick: true, // 爆破競賽：欄位空著時走過去自動撿東西
+  radar: 'm', // 小地圖：l 大 / m 中 / s 小 / off 關
   adsMode: IS_TOUCH ? 'toggle' : 'hold', // 瞄準方式：toggle 點一下切換 / hold 按住
   adsSens: 1, // 開鏡靈敏度（放大越多本來就會越慢，這個再乘上去）
   keys: { ...DEFAULT_KEYS }, // 電腦按鍵

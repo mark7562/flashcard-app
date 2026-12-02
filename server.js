@@ -283,8 +283,8 @@ function leaveRoom(p) {
   p.room = null;
   p.alive = false;
   send(p.ws, { t: 'room', room: null });
-  if (!humanCount(r)) {
-    // 只剩機器人就關房
+  if (!humanCount(r) && ![...dcSlots.values()].some((o) => o.r === r)) {
+    // 只剩機器人就關房（有人斷線、還在等他回來就先不關）
     r.players.clear();
     rooms.delete(r.code);
     console.log(`[房] 房間 ${r.code} 已關閉`);
@@ -293,7 +293,7 @@ function leaveRoom(p) {
   }
   toRoom(r, { t: 'left', id: p.id });
   if (isComp(r) && r.state === 'playing' && !p.bot && r.econ) takeOver(r, p);
-  if (r.hostId === p.id) r.hostId = [...r.players.values()].find((o) => !o.bot).id; // 房主交給下一個真人
+  if (r.hostId === p.id) { const h = [...r.players.values()].find((o) => !o.bot); if (h) r.hostId = h.id; } // 房主交給下一個真人
   if (r.state === 'playing') checkTeams(r);
   syncRoom(r);
 }
@@ -978,7 +978,7 @@ function compTick(r, now) {
 // 玩家中途離開：機器人接手他的錢、裝備（還活著的話連位置和血量一起）
 function takeOver(r, p) {
   const team = p.team;
-  if (!addBot(r, team, 'normal')) return;
+  if (!addBot(r, team, 'normal')) return null;
   const b = [...r.players.values()].at(-1);
   b.name = p.name.slice(0, 12) + '代打';
   b.money = p.money; b.loadout = { ...p.loadout }; b.armor = p.armor ? { ...p.armor } : null; b.dkit = p.dkit; b.meleePick = p.loadout.melee;
@@ -991,7 +991,79 @@ function takeOver(r, p) {
     BOT.resetBrain(b.bot);
     if (r.bomb && r.bomb.state === 'carried' && r.bomb.carrier === p.id) r.bomb.carrier = b.id;
     toRoom(r, { t: 'respawn', id: b.id, x: b.x, y: b.y, z: b.z, yaw: b.yaw, seq: b.seq, kit: b.loadout });
+  } else if (r.mode === 'tdm') b.respawnAt = Date.now() + 3000;
+  r.econDirty = true;
+  return b;
+}
+
+// ---------- 斷線重連 ----------
+// 對戰中斷線：位置先留 2 分鐘，機器人代打（錢、裝備、位置、血量都接過去）；同一支手機連回來就換回來
+const DC_MS = 120000;
+const dcSlots = new Map(); // token -> { p, r, team, botId, until }
+function holdSlot(p) {
+  const r = p.room;
+  r.players.delete(p.id);
+  p.room = null;
+  cancelAct(p);
+  toRoom(r, { t: 'left', id: p.id });
+  const b = !isZ(r) ? takeOver(r, p) : null; // 生化模式不代打（殭屍／人類身分換來換去）
+  if (b) b.name = p.name.slice(0, 10) + '（斷線）';
+  if (r.bomb && r.bomb.state === 'carried' && r.bomb.carrier === p.id && !b) { r.bomb.state = 'dropped'; r.bomb.carrier = 0; sendBomb(r); }
+  if (r.hostId === p.id) { const h = [...r.players.values()].find((o) => !o.bot); if (h) r.hostId = h.id; }
+  const old = dcSlots.get(p.token);
+  if (old && old.p !== p) dcSlots.delete(p.token);
+  dcSlots.set(p.token, { p, r, team: p.team, botId: b ? b.id : 0, until: Date.now() + DC_MS });
+  console.log(`[斷線] ${p.name} 在房間 ${r.code} 斷線，保留 ${DC_MS / 1000} 秒`);
+  if (r.state === 'playing') checkTeams(r);
+  syncRoom(r);
+}
+function expireSlots(now) {
+  for (const [token, sl] of dcSlots) {
+    if (now < sl.until && rooms.get(sl.r.code) === sl.r) continue;
+    dcSlots.delete(token);
+    const r = sl.r;
+    const b = sl.botId && r.players.get(sl.botId);
+    if (b) b.name = sl.p.name.slice(0, 12) + '代打';
+    if (rooms.get(r.code) === r && !humanCount(r) && ![...dcSlots.values()].some((o) => o.r === r)) {
+      r.players.clear();
+      rooms.delete(r.code);
+      console.log(`[房] 房間 ${r.code} 已關閉（斷線的人沒回來）`);
+      queueLobby();
+    } else if (rooms.get(r.code) === r) syncRoom(r);
   }
+}
+function resumeSlot(p, sl) {
+  const r = sl.r;
+  dcSlots.delete(p.token);
+  const now = Date.now();
+  p.room = r; p.team = sl.team; p.ready = true; p.resultsDone = false;
+  const b = sl.botId && r.players.get(sl.botId);
+  if (b) {
+    // 從代打的機器人手上接回來
+    r.players.delete(b.id);
+    toRoom(r, { t: 'left', id: b.id });
+    p.team = b.team;
+    for (const k of ['money', 'armor', 'dkit', 'kills', 'deaths', 'assists']) if (b[k] !== undefined) p[k] = b[k];
+    p.loadout = { ...b.loadout };
+    if (b.alive && r.state === 'playing') {
+      Object.assign(p, { x: b.x, y: b.y, z: b.z, yaw: b.yaw, pitch: 0, hp: b.hp, alive: true, weapon: b.weapon, ammoBy: { ...b.ammoBy }, nadesLeft: { ...(b.nadesLeft || {}) } });
+      p.reloadUntil = 0; p.heavyAt = 0; p.adsSince = 0; p.actKind = null;
+      if (r.bomb && r.bomb.state === 'carried' && r.bomb.carrier === b.id) r.bomb.carrier = p.id;
+    } else { p.alive = false; p.respawnAt = r.mode === 'tdm' ? now + 2000 : 0; }
+    if (r.bomb && r.bomb.state === 'carried' && r.bomb.carrier === b.id) { r.bomb.state = 'dropped'; r.bomb.carrier = 0; }
+    if (b.actKind) cancelAct(b);
+  } else { p.alive = false; p.respawnAt = r.mode === 'tdm' && r.state === 'playing' ? now + 2000 : 0; }
+  if (r.state !== 'playing') p.alive = false;
+  p.seq = (p.seq || 0) + 1; p.history = []; p.lastStateAt = now; p.protectUntil = 0;
+  r.players.set(p.id, p);
+  console.log(`[重連] ${p.name} 回到房間 ${r.code}`);
+  syncRoom(r);
+  if (r.bomb) sendBomb(r);
+  if (p.alive) {
+    toRoom(r, { t: 'respawn', id: p.id, x: p.x, y: p.y, z: p.z, yaw: p.yaw, seq: p.seq, kit: p.loadout }, p.id);
+    send(p.ws, { t: 'respawn', id: p.id, x: p.x, y: p.y, z: p.z, yaw: p.yaw, seq: p.seq, kit: p.loadout, hp: p.hp, ammo: p.ammoBy, nades: p.nadesLeft, w: p.weapon, resume: 1 });
+  }
+  sendInv(p);
   r.econDirty = true;
 }
 
@@ -2011,7 +2083,7 @@ function handleFillBots(p, msg) {
 }
 
 wss.on('connection', (ws) => {
-  const p = makePlayer(ws);
+  let p = makePlayer(ws);
   clients.set(p.id, p);
 
   ws.on('message', (raw) => {
@@ -2022,6 +2094,20 @@ wss.on('connection', (ws) => {
     if (msg.t === 'hello') {
       p.name = cleanText(msg.name, 16) || `玩家${p.id}`;
       p.color = COLORS.includes(msg.color) ? msg.color : COLORS[p.id % COLORS.length];
+      const token = typeof msg.token === 'string' && /^[a-z0-9]{8,40}$/i.test(msg.token) ? msg.token : '';
+      // 斷線重連：同一個 token 在某個房間裡還有保留的位置 → 換回原本那個玩家
+      const sl = !p.hello && token && dcSlots.get(token);
+      if (sl && rooms.get(sl.r.code) === sl.r) {
+        const old = sl.p;
+        clients.delete(p.id);
+        old.ws = ws; old.hello = true; old.name = p.name; old.color = p.color;
+        p = old;
+        clients.set(p.id, p);
+        send(ws, { t: 'hello', id: p.id, v: VERSION, resumed: 1 });
+        resumeSlot(p, sl);
+        return;
+      }
+      if (token) p.token = token;
       if (!p.hello) console.log(`[+] ${p.name} (#${p.id}) 上線，目前 ${clients.size} 人`);
       p.hello = true;
       send(ws, { t: 'hello', id: p.id, v: VERSION });
@@ -2079,7 +2165,9 @@ wss.on('connection', (ws) => {
   });
 
   ws.on('close', () => {
-    leaveRoom(p);
+    if (p.ws !== ws) return; // 這個玩家已經用新的連線接回去了
+    if (p.room && p.token && p.room.state === 'playing') holdSlot(p); // 對戰中斷線：先保留位置
+    else leaveRoom(p);
     clients.delete(p.id);
     if (p.hello) console.log(`[-] ${p.name} (#${p.id}) 離線，目前 ${clients.size} 人`);
     queueLobby();
@@ -2088,8 +2176,10 @@ wss.on('connection', (ws) => {
 });
 
 // ---------- 主迴圈 ----------
+let slotCheckAt = 0;
 function tick() {
   const now = Date.now();
+  if (dcSlots.size && now >= slotCheckAt) { slotCheckAt = now + 1000; expireSlots(now); }
   for (const r of rooms.values()) {
     if (r.state === 'results') {
       if (now >= r.resultsUntil) { r.state = 'lobby'; syncRoom(r); }

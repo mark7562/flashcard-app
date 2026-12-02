@@ -258,7 +258,7 @@
       </div>
     </section>
 
-    <div id="verTag" title="看版本更新" class="ver">v1.82</div>
+    <div id="verTag" title="看版本更新" class="ver">v1.83</div>
   </div>
 
   <!-- ===== 設定（標題畫面和遊戲中都能開） ===== -->
@@ -330,6 +330,14 @@
             <button data-v="hold">按住瞄準</button>
           </div>
         </div>
+        <div class="setrow">小地圖
+          <div id="setRadar" class="seg">
+            <button data-v="l">大</button>
+            <button data-v="m">中</button>
+            <button data-v="s">小</button>
+            <button data-v="off">關</button>
+          </div>
+        </div>
         <div class="setrow">自動撿東西
           <div id="setAutoPick" class="seg">
             <button data-v="1">開（欄位空著就自動撿）</button>
@@ -381,6 +389,16 @@
     <button id="lpReset" class="nbtn small">重設這顆</button>
   </div>
 
+  <!-- ===== 斷線重連 ===== -->
+  <div id="reconn" class="overlay hidden">
+    <div class="npanel">
+      <h2 class="ntitle">重新連線中…<small>RECONNECTING</small></h2>
+      <p class="hint">網路斷掉了。你的位置會保留 2 分鐘，這段時間由機器人代打，連回來就換回你。</p>
+      <p id="reconnLeft" class="hint"></p>
+      <div class="menu"><button id="reconnQuit" class="nbtn"><span class="ic">✕</span>不等了，回主畫面</button></div>
+    </div>
+  </div>
+
   <!-- ===== 暫停 ===== -->
   <div id="paused" class="overlay hidden">
     <div class="npanel">
@@ -407,6 +425,7 @@
     <div id="killbadge" class="hidden"><div class="kb-skull"></div><div class="kb-title"></div><div class="kb-name"></div><div class="kb-tags"></div></div>
     <div id="killsmall"></div>
     <div id="damage"></div>
+    <canvas id="radar" class="hidden"></canvas>
     <div id="killfeed"></div>
     <div id="toast"></div>
     <div id="radio"></div>
