@@ -17,7 +17,7 @@
     for (let i = 1; i <= n; i++) {
       const s = from + dir * run * (i - 1), e = from + dir * run * i;
       const h = +(top * i / (n + 1)).toFixed(3);
-      out.push(axis === 'x' ? B(s, a1, e, a2, 0, h, c, 'concrete') : B(a1, s, a2, e, 0, h, c, 'concrete'));
+      out.push({ ...(axis === 'x' ? B(s, a1, e, a2, 0, h, c, 'concrete') : B(a1, s, a2, e, 0, h, c, 'concrete')), st: 1 }); // st：樓梯（不會被加高）
     }
     return out;
   }
@@ -27,7 +27,7 @@
     const out = [];
     for (const [a, b, t] of segs) {
       if (t === 'solid') out.push(B(a, z1, b, z2, 0, h, c));
-      else if (t === 'win') { out.push(B(a, z1, b, z2, 0, 1.1, c)); out.push(B(a, z1, b, z2, 2.3, h, c)); }
+      else if (t === 'win') { out.push({ ...B(a, z1, b, z2, 0, 1.1, c), st: 1 }); out.push(B(a, z1, b, z2, 2.3, h, c)); }
     }
     return out;
   }
@@ -35,7 +35,7 @@
     const out = [];
     for (const [a, b, t] of segs) {
       if (t === 'solid') out.push(B(x1, a, x2, b, 0, h, c));
-      else if (t === 'win') { out.push(B(x1, a, x2, b, 0, 1.1, c)); out.push(B(x1, a, x2, b, 2.3, h, c)); }
+      else if (t === 'win') { out.push({ ...B(x1, a, x2, b, 0, 1.1, c), st: 1 }); out.push(B(x1, a, x2, b, 2.3, h, c)); }
     }
     return out;
   }
@@ -334,11 +334,7 @@
     B(40, -27, 42.5, -24.5, 0, 1.2, CRATE, 'crate'), B(40.3, -26.7, 42.2, -24.8, 1.2, 2.4, CRATE2, 'crate'),
     B(51, -14, 54.5, -10, 0, 2.6, RED, 'metal'),
 
-    // ===== 北邊後巷（防守方出生區，z -45 ~ -36）的掩體 =====
-    B(-30, -42, -27.5, -39.5, 0, 1.2, CRATE, 'crate'), B(27.5, -42, 30, -39.5, 0, 1.2, CRATE, 'crate'),
-    B(-1, -40.5, 1, -38.5, 0, 1.2, CRATE2, 'crate'),
-    // ===== 南邊（進攻方出生區，z 28 ~ 45）的掩體 =====
-    B(-20, 33, -17.5, 35.5, 0, 1.2, CRATE, 'crate'), B(17.5, 33, 20, 35.5, 0, 1.2, CRATE, 'crate'),
+    // ===== 出生區：不放擋路的小箱子，只留兩邊的大貨櫃 =====
     B(-40, 34, -34, 36.5, 0, 2.6, BLUE, 'metal'), B(34, 34, 40, 36.5, 0, 2.6, ORANGE, 'metal'),
   ];
   const metroDeco = [
@@ -541,14 +537,9 @@
     B(66, -22, 69, -19, 0, 2.4, CRATE2, 'crate'),
     B(55, -40, 56, -39, 0, 8, STONE), B(64, -27, 65, -26, 0, 8, STONE), B(47, -42, 48, -41, 0, 8, STONE),
 
-    // ===== 北邊後巷（防守方出生區，z -63 ~ -50） =====
-    B(-34, -60, -31.5, -57.5, 0, 1.2, CRATE, 'crate'), B(31.5, -60, 34, -57.5, 0, 1.2, CRATE, 'crate'),
-    B(-1, -60, 1, -58, 0, 1.2, CRATE2, 'crate'),
+    // ===== 出生區（北：防守方、南：進攻方）：不放擋路的小箱子，只留角落的大貨櫃 =====
     B(62, -61.5, 66, -59, 0, 2.4, TERRA, 'metal'), B(-66, -61.5, -62, -59, 0, 2.4, TERRA, 'metal'),
-    // ===== 南邊（進攻方出生區，z 48 ~ 63） =====
-    B(-34, 54, -31.5, 56.5, 0, 1.2, CRATE, 'crate'), B(31.5, 54, 34, 56.5, 0, 1.2, CRATE, 'crate'),
-    B(-2, 58, 2, 58.6, 0, 1.1, LOW, 'concrete'),
-    B(-62, 56, -58, 58.5, 0, 2.4, TERRA, 'metal'), B(62, 55, 65.5, 57.5, 0, 1.2, CRATE2, 'crate'),
+    B(-62, 56, -58, 58.5, 0, 2.4, TERRA, 'metal'),
   ];
   const desertDeco = [
     // 門上的布篷
@@ -1064,6 +1055,33 @@
     zombieMaps: ['hospital', 'metro'],
     defaultMap: 'docks',
   };
+  // ---- 半高的方塊加高成真正的掩體 ----
+  // 沒有蹲下、眼睛在 1.6 公尺：0.7～1.45 公尺的箱子擋不住人，只會擋路。
+  // 單獨擺著的（不是樓梯、窗台，上面沒有疊東西、旁邊沒有更高的東西要靠它爬上去、不是守點站的平台）加高到 1.8 公尺：
+  // 擋得住整個人，要從旁邊探頭才打得到。其他的保留，當作跳上高處的墊腳
+  const COVER_H = 1.8;
+  function raiseCover(map) {
+    const boxes = map.boxes;
+    const stand = [];
+    for (const k of ['holds', 'post']) for (const list of Object.values(map[k] || {})) for (const h of list) stand.push(h);
+    for (const s of map.spots || []) stand.push(s);
+    const touch = (a, b, g) => a.min[0] <= b.max[0] + g && a.max[0] >= b.min[0] - g && a.min[2] <= b.max[2] + g && a.max[2] >= b.min[2] - g;
+    const pick = boxes.filter((b) => {
+      const h = b.max[1] - b.min[1], dx = b.max[0] - b.min[0], dz = b.max[2] - b.min[2];
+      if (b.st || b.min[1] > 0.05 || h < 0.95 || h > 1.45 || dx * dz > 12) return false; // 太矮的（病床、長椅）不動
+      for (const o of boxes) {
+        if (o === b || !touch(o, b, 0.35)) continue;
+        if (o.min[1] <= b.max[1] + 0.05 && o.max[1] > b.max[1] + 0.2 && o.max[1] <= b.max[1] + 1.7 && o.min[1] > 0.05) return false; // 上面疊著東西
+        if (o.min[1] <= 0.05 && o.max[1] > b.max[1] + 0.2 && o.max[1] <= b.max[1] + 1.6) return false; // 墊腳：旁邊有更高、跳得上去的東西
+        if (o.min[1] >= b.max[1] - 0.05 && o.min[1] <= b.max[1] + 0.05 && touch(o, b, 0)) return false; // 疊在上面
+      }
+      if (stand.some(([x, z]) => x > b.min[0] - 0.3 && x < b.max[0] + 0.3 && z > b.min[2] - 0.3 && z < b.max[2] + 0.3)) return false;
+      return true;
+    });
+    for (const b of pick) b.max = [b.max[0], COVER_H, b.max[2]];
+    map.raised = pick.length;
+  }
+  for (const m of Object.values(MAP.maps)) raiseCover(m);
   MAP.get = (id) => MAP.maps[id] || MAP.maps[MAP.defaultMap];
 
   // 地面高度：某個點腳下最高、而且是從地面一路疊上來的方塊頂端（懸空的屋頂、窗戶橫樑不算）
