@@ -81,7 +81,26 @@ const warmed = new Set();
 function setWorld(id, night) {
   curMap = world.use(id, night);
   // 第一次進這張地圖：先把投擲物、炸彈的材質編譯好，免得第一次丟的時候卡一下
-  if (!warmed.has(id + night)) { warmed.add(id + night); setTimeout(() => effects.warm(renderer), 0); }
+  if (!warmed.has(id + night)) { warmed.add(id + night); setTimeout(() => { effects.warm(renderer); warmShots(); }, 0); }
+}
+// 第一次開槍會卡一下：槍口火光、彈殼、其他武器的模型、子彈軌跡、火花第一次出現時才編譯材質
+// 先把手上（鏡頭底下）所有藏起來的東西暫時打開，加一條軌跡、一顆火花，整個編譯一次再恢復
+function warmShots() {
+  const hidden = [];
+  camera.traverse((o) => { if (!o.visible) { hidden.push(o); o.visible = true; } });
+  // 貼圖也先傳到顯示卡（第一次畫出來才傳也會卡）
+  const tex = new Set();
+  camera.traverse((o) => { for (const m of [].concat(o.material || [])) for (const k of ['map', 'alphaMap', 'emissiveMap']) if (m[k]) tex.add(m[k]); });
+  for (const t of tex) try { renderer.initTexture(t); } catch (e) { /* 沒有 initTexture 的舊版本就跳過 */ }
+  const tmp = new THREE.Group();
+  const p = camera.position.clone().add(new THREE.Vector3(0, 0, -2).applyQuaternion(camera.quaternion));
+  tmp.add(new THREE.Line(new THREE.BufferGeometry().setFromPoints([camera.position.clone(), p]), tracerMat.clone()));
+  const sp = new THREE.Mesh(sparkGeo, new THREE.MeshBasicMaterial({ color: 0xffd27a, transparent: true })); sp.position.copy(p); tmp.add(sp);
+  scene.add(tmp);
+  try { renderer.compile(scene, camera); } catch (e) { /* 舊瀏覽器編譯失敗就算了 */ }
+  scene.remove(tmp);
+  tmp.children[0].geometry.dispose();
+  for (const o of hidden) o.visible = false;
 }
 
 // ---------- 自己手上的武器（第一人稱模型與動畫在 viewmodel.js） ----------
