@@ -242,7 +242,6 @@
     smoke: { id: 'smoke', slot: 'throw', name: '煙霧彈', short: '煙霧彈', icon: '💨', nade: true, speed: 1.05, desc: '停下來後冒出半徑 4.5 公尺的濃煙，維持 15 秒；會蓋掉火焰' },
     molotov: { id: 'molotov', slot: 'throw', name: '火焰彈', short: '火焰彈', icon: '🔥', nade: true, speed: 1.05, desc: '碰到地面就燒起來，半徑 3 公尺、7 秒，每秒約 32 傷害；隊友和自己也會被燒；被煙霧蓋掉' },
     stun: { id: 'stun', slot: 'throw', name: '震撼彈', short: '震撼彈', icon: '🚨', nade: true, speed: 1.05, desc: '1.4 秒後爆開，8 公尺內看得到它的人 3 秒內畫面搖晃、移動和轉身變慢' },
-    decoy: { id: 'decoy', slot: 'throw', name: '誘餌彈', short: '誘餌彈', icon: '🎭', nade: true, speed: 1.05, desc: '落地後 8 秒內一直發出你主武器的假槍聲，騙敵人往那邊看' },
     // 炸彈（爆破模式，進攻方帶著的那顆）：雙手拿，排在主武器上面；在包點按住開槍或埋彈鍵埋下；可以丟給隊友
     c4: { id: 'c4', slot: 'bomb', name: 'C4 炸彈', short: '炸彈', icon: '💣', bomb: true, fireMs: 300, speed: 1, desc: '進攻方的炸彈：到包點按住開槍（或埋彈鍵）埋下；可以丟給隊友' },
   };
@@ -251,7 +250,7 @@
     primary: ['rifle', 'carbine', 'burst', 'ak', 'aks', 'smg', 'mac10', 'shotgun', 'sawedoff', 'autoshotgun', 'lmg', 'sniper', 'dmr'],
     secondary: ['pistol', 'tt33', 'mpistol', 'deagle', 'revolver'],
     melee: ['knife', 'butterfly', 'karambit', 'bat', 'axe', 'hammer', 'baton', 'katana', 'tknife'],
-    throw1: ['frag', 'flash', 'smoke', 'molotov', 'stun', 'decoy'], throw2: ['frag', 'flash', 'smoke', 'molotov', 'stun', 'decoy'],
+    throw1: ['frag', 'flash', 'smoke', 'molotov', 'stun'], throw2: ['frag', 'flash', 'smoke', 'molotov', 'stun'],
   };
   const SLOT_OF = { primary: 'primary', secondary: 'secondary', melee: 'melee', throw1: 'throw', throw2: 'throw' };
   const DEFAULT_LOADOUT = { primary: 'rifle', secondary: 'pistol', melee: 'knife', throw1: 'flash', throw2: 'smoke' };
@@ -289,7 +288,7 @@
     price: {
       pistol: 0, tt33: 0, mpistol: 500, revolver: 500, deagle: 700,
       sawedoff: 1000, mac10: 1050, shotgun: 1100, smg: 1200, aks: 1800, autoshotgun: 1500, burst: 2000, ak: 2700, carbine: 2900, rifle: 3000, dmr: 3800, sniper: 4700, lmg: 4500,
-      flash: 200, smoke: 300, frag: 300, stun: 300, molotov: 500, decoy: 50,
+      flash: 200, smoke: 300, frag: 300, stun: 300, molotov: 500,
       light: 600, heavy: 1100, regen: 1300, kit: 400,
     },
     reward: { shotgun: 900, sawedoff: 900, smg: 600, mac10: 600, autoshotgun: 600, sniper: 100, melee: 1500, def: 300 },
@@ -315,7 +314,7 @@
   const SHOP = {
     primary: ['mac10', 'smg', 'sawedoff', 'shotgun', 'autoshotgun', 'aks', 'burst', 'ak', 'carbine', 'rifle', 'dmr', 'sniper', 'lmg'],
     secondary: ['tt33', 'pistol', 'mpistol', 'revolver', 'deagle'],
-    throw: ['flash', 'smoke', 'frag', 'stun', 'molotov', 'decoy'],
+    throw: ['flash', 'smoke', 'frag', 'stun', 'molotov'],
     gear: ['light', 'heavy', 'regen', 'kit'],
   };
   // 爆破競賽的身上裝備：欄位可以是空的（null），刀一定有

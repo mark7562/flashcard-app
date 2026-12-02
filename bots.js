@@ -59,7 +59,7 @@ function weighted(table) {
 }
 function pickLoadout(level) {
   const t = KIT_WEIGHTS[level] || KIT_WEIGHTS.normal;
-  const nades = { flash: 3, smoke: 3, frag: 2.5, molotov: 2, stun: 1.5, decoy: 1 };
+  const nades = { flash: 3, smoke: 3, frag: 2.5, molotov: 2, stun: 1.5 };
   const melee = { knife: 3, butterfly: 1, karambit: 1, bat: 1, axe: 1, hammer: 0.7, baton: 1, katana: 1, tknife: 0.7 };
   return WPN.clean({ primary: weighted(t.primary), secondary: weighted(t.secondary), melee: weighted(melee), throw1: weighted(nades), throw2: weighted(nades) });
 }
@@ -1739,12 +1739,6 @@ function nadeBrain(p, b, r, now, api, seeing) {
   if (attack && plan && bomb && bomb.state !== 'planted' && b.atkRole !== 'lurk' && now >= plan.execAt && now - plan.execAt < 6000 && b.stagePt && (Math.hypot(b.stagePt[0] - p.x, b.stagePt[1] - p.z) < 8 || (plan.phase === 'fake' && b.atkRole === 'faker'))) {
     // 進攻：衝點前對包點丟煙（擋住守點的人）和閃光（假打的時候丟在假的那邊）
     const site = map.sites.find((s) => s.id === nadeSite);
-    const decoy = want(['decoy']);
-    const other = map.sites.find((s) => s.id !== nadeSite);
-    if (decoy && other && Math.random() < 0.5) {
-      const dx = other.c[0] - p.x, dz = other.c[1] - p.z, dl = Math.hypot(dx, dz) || 1;
-      pick = { slot: decoy, target: [p.x + dx / dl * 14, 0, p.z + dz / dl * 14] };
-    }
     const slot = pick ? null : want(['smoke']) || want(['flash', 'stun']);
     if (slot) {
       const kind = p.loadout[slot];
@@ -1993,7 +1987,7 @@ const PERSONAS = [
   { tag: '游擊手', fav: ['smg', 'carbine'], force: ['smg', 'mpistol'] },
   { tag: '精準射手', fav: ['dmr', 'burst', 'rifle'], force: ['burst', 'smg'], pistol: 'revolver' },
 ];
-const NADE_PREFS = [['flash', 'smoke'], ['smoke', 'molotov'], ['flash', 'frag'], ['molotov', 'flash'], ['frag', 'stun'], ['smoke', 'flash'], ['stun', 'decoy']];
+const NADE_PREFS = [['flash', 'smoke'], ['smoke', 'molotov'], ['flash', 'frag'], ['molotov', 'flash'], ['frag', 'stun'], ['smoke', 'flash'], ['stun', 'smoke']];
 function makePersonality(level) {
   const pick = (a) => a[Math.floor(Math.random() * a.length)];
   let base = PERSONAS[+weighted(Object.fromEntries(PERSONAS.map((q, i) => [i, q.w || 1])))]; // 步槍手比較多（像真人一樣）
@@ -2017,8 +2011,26 @@ function sideP(p, r) {
   const atk = p.team === r.attackTeam, P = p.bot.pers;
   if (P._side === atk) return P._s;
   const m = (a) => [...new Set(a.map((w) => WPN.forSide(w, atk)))];
-  P._side = atk; P._s = { fav: m(P.fav), force: m(P.force) };
+  P._side = atk; P._s = { fav: m(P.fav), force: m(P.force), ...sideGear(P, atk) };
   return P._s;
+}
+// 攻守不同的投擲物和甲（自己的個性還是有加分，不會大家都買一樣的）
+// 投擲物一人兩顆：第一顆清點（火焰彈／手雷，把躲在角落的人逼出來、拖延對方衝點），錢少只買這顆；
+// 第二顆擋視線（進攻偏煙霧、閃光；防守偏閃光，回防時用）
+// 甲：進攻重甲扛第一波子彈，防守再生甲守完一波還能回
+const SIDE_NADES = {
+  atk: [{ molotov: 2, frag: 1.5 }, { smoke: 2, flash: 1.6, stun: 0.6 }],
+  def: [{ molotov: 2, frag: 1.6 }, { flash: 1.8, smoke: 1.2, stun: 1 }],
+};
+const SIDE_ARMOR = { atk: { heavy: 3, regen: 0.8, light: 0.6 }, def: { regen: 2.5, heavy: 1.2, light: 0.8 } };
+function sideGear(P, atk) {
+  const k = atk ? 'atk' : 'def';
+  const best = (group) => Object.entries(group).map(([n, v]) => {
+    const i = P.nades.indexOf(n);
+    return [n, v + (i === 0 ? 1.5 : i === 1 ? 1 : 0) + Math.random()];
+  }).sort((x, y) => y[1] - x[1])[0][0];
+  const at = { ...SIDE_ARMOR[k] }; at[P.armor] += 1.5;
+  return { nades: SIDE_NADES[k].map(best), armor: weighted(at) };
 }
 // 這回合的花錢決定：全買 / 強起 / 存錢；跟著隊伍的情況走，但每個人個性不同
 function compPlan(p, r) {
@@ -2027,7 +2039,7 @@ function compPlan(p, r) {
   const avg = mates.reduce((a, q) => a + (q.money || 0), 0) / Math.max(1, mates.length);
   const pistolRound = r.round === 1 || r.round === 13;
   const lossIdx = r.econ?.loss?.[p.team] || 0;
-  const armorCost = PRICE[P.armor];
+  const armorCost = PRICE[sideP(p, r).armor];
   const favCost = PRICE[sideP(p, r).fav[0]];
   if (pistolRound) return 'pistol';
   if (p.loadout.primary) return 'full'; // 上回合活下來、槍還在：補裝備就好

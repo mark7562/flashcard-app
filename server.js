@@ -310,7 +310,7 @@ function startMatch(r) {
   r.roundWins = [0, 0];
   r.round = 0;
   r.pendingEnd = null;
-  r.attackTeam = 1; r.bomb = null; r.roundLog = []; r.nades = []; r.smokes = []; r.fires = []; r.knives = []; r.decoys = [];
+  r.attackTeam = 1; r.bomb = null; r.roundLog = []; r.nades = []; r.smokes = []; r.fires = []; r.knives = [];
   r.rec = []; r.recEv = []; r.best = null; r.bestScore = 0; r.pendingBest = null;
   for (const p of r.players.values()) { p.kills = 0; p.deaths = 0; p.assists = 0; p.pts = 0; p.zi = 0; p.alive = false; p.respawnAt = 0; p.ready = !!p.bot; }
   // 上一場是爆破競賽的話身上的東西是買的（可能是空的）：換回自己的套裝
@@ -343,7 +343,7 @@ function startRound(r, first = false) {
     const list = mapOf(r).teamSpawns[sd];
     spawnAt(p, list[idx[sd]++ % list.length], 0);
   }
-  r.nades = []; r.smokes = []; r.fires = []; r.knives = []; r.decoys = [];
+  r.nades = []; r.smokes = []; r.fires = []; r.knives = [];
   r.roundFirstKill = false;
   for (const p of r.players.values()) { p.roundKills = 0; p.roundHeads = 0; p.clutchVs = 0; }
   if (isB(r)) giveBomb(r);
@@ -1488,8 +1488,6 @@ function detonate(r, n, now) {
     const inSmoke = r.smokes.some((sm) => Math.hypot(sm.x - x, sm.z - z) < NADE.smokeRadius(sm, now));
     if (inSmoke) ev.fizzle = true;
     else r.fires.push({ id: n.nid, x, y: fy, z, at: now, until: now + cfg.life, owner: n.owner, next: now });
-  } else if (n.kind === 'decoy') {
-    r.decoys.push({ id: n.nid, x, y, z, owner: n.owner, team: n.team, w: owner?.loadout.primary || owner?.loadout.secondary || 'rifle', until: now + cfg.life, next: now + 300 });
   } else if (n.kind === 'stun') {
     for (const q of r.players.values()) {
       if (!q.alive) continue;
@@ -1536,19 +1534,7 @@ function nadeTick(r, now) {
     }
   }
   r.smokes = r.smokes.filter((sm) => now - sm.at < NADE.NADES.smoke.life);
-  // 誘餌彈：一陣一陣發出假槍聲（用主人主武器的聲音），機器人也會被騙
-  for (let i = r.decoys.length - 1; i >= 0; i--) {
-    const dc = r.decoys[i];
-    if (now >= dc.until) { r.decoys.splice(i, 1); toRoom(r, { t: 'decoyEnd', id: dc.id }); continue; }
-    if (now < dc.next) continue;
-    const w = WEAPONS[dc.w] || WEAPONS.rifle;
-    const n = w.fireMs >= 300 ? 1 : w.burst ? w.burst.n : 2 + Math.floor(Math.random() * 4);
-    const gap = w.burst ? w.burst.gapMs : Math.max(w.fireMs, 60);
-    dc.next = now + n * gap + 500 + Math.random() * 1100;
-    toRoom(r, { t: 'decoyShot', id: dc.id, x: +dc.x.toFixed(2), y: +dc.y.toFixed(2), z: +dc.z.toFixed(2), w: w.id, n, gap });
-    const fake = { id: 0, x: dc.x, y: dc.y, z: dc.z, team: dc.team };
-    for (const q of r.players.values()) if (q.bot && q.team !== dc.team) BOT.hear(q, fake, now, w.quiet ? QUIET_HEAR : Infinity);
-  }
+
 }
 
 // 開火前的共同檢查

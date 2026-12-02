@@ -201,7 +201,7 @@ export function makeFigure(color, name = null, opts = {}) {
   const olive = new THREE.MeshStandardMaterial({ color: 0x4a4a32, roughness: 0.75 });
   const c4 = melee([[0.26, 0.08, 0.16, olive, 0, -0.02, -0.18], [0.27, 0.03, 0.04, dark, 0, -0.02, -0.12], [0.05, 0.03, 0.05, new THREE.MeshBasicMaterial({ color: 0xff2020 }), 0.08, 0.035, -0.22]]);
   arm.add(c4, claw, herosword, gun, pistol, knife, smg, shotgun, sniper, dmr, deagle, nade, lmg, burst, carbine, autoshotgun, mpistol, revolver, ak, aks, mac10, sawedoff, tt33, butterfly, karambit, bat, axe, hammer, baton, katana, tknife);
-  const NADE_COLORS = { frag: 0x3d5a2a, flash: 0x9aa3ad, smoke: 0x5b6b5a, molotov: 0x8a5a2a, stun: 0x2f6fd6, decoy: 0xf2c230 };
+  const NADE_COLORS = { frag: 0x3d5a2a, flash: 0x9aa3ad, smoke: 0x5b6b5a, molotov: 0x8a5a2a, stun: 0x2f6fd6 };
   const weapons = { c4, rifle: gun, pistol, knife, smg, shotgun, sniper, dmr, deagle, nade, lmg, burst, carbine, autoshotgun, mpistol, revolver, ak, aks, mac10, sawedoff, tt33, butterfly, karambit, bat, axe, hammer, baton, katana, tknife, claw, herosword };
   for (const m of [body, head]) m.castShadow = true;
   group.add(body, head, visor, arm);

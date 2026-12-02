@@ -1180,7 +1180,7 @@ function itemInfo(id) {
   return WEAPONS[id];
 }
 // 掉落物的顏色：主武器白、手槍灰藍、投擲物各自的顏色、拆彈器藍
-const DROP_COLORS = { primary: '#ffffff', secondary: '#9fc3e6', flash: '#ffe14d', smoke: '#cfd6de', frag: '#7cd35a', molotov: '#ff8a3d', stun: '#c08bff', decoy: '#e8c25a', kit: '#3d9bff' };
+const DROP_COLORS = { primary: '#ffffff', secondary: '#9fc3e6', flash: '#ffe14d', smoke: '#cfd6de', frag: '#7cd35a', molotov: '#ff8a3d', stun: '#c08bff', kit: '#3d9bff' };
 function dropColor(id) {
   const w = WEAPONS[id];
   if (id === 'kit') return DROP_COLORS.kit;
@@ -1238,7 +1238,7 @@ const SHOP_COLS = [
   ['衝鋒槍・霰彈槍', ['mac10', 'smg', 'sawedoff', 'shotgun', 'autoshotgun'], '#7dffa8'],
   ['步槍', ['aks', 'burst', 'ak', 'carbine', 'rifle'], '#ffbe0b'],
   ['狙擊槍・機槍', ['dmr', 'sniper', 'lmg'], '#ff6b8b'],
-  ['投擲物', ['flash', 'smoke', 'frag', 'stun', 'molotov', 'decoy'], '#c08bff'],
+  ['投擲物', ['flash', 'smoke', 'frag', 'stun', 'molotov'], '#c08bff'],
   ['裝備', ['light', 'heavy', 'regen', 'kit'], '#3d9bff'],
 ];
 function itemLine(id) {
@@ -2042,13 +2042,6 @@ function handle(m) {
     case 'tkpick':
       effects.removeKnife(m.kid);
       if (m.id === me.id && m.id) { me.tknifeOut = 0; views.knifeBack(); toast('🗡 撿回飛刀'); sfx('flip', 0.4); }
-      break;
-    // ---------- 誘餌彈 ----------
-    case 'decoyShot':
-      effects.decoyShot({ ...m, quiet: !!WEAPONS[m.w]?.quiet }, performance.now());
-      break;
-    case 'decoyEnd':
-      effects.decoyEnd(m.id);
       break;
     // ---------- 爆破模式：炸彈 ----------
     case 'bomb':

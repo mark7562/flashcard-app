@@ -792,12 +792,6 @@ function buildNade() {
   cyl(kinds.stun, 0.032, 0.1, mat(0x2f6fd6, 0.4, 0.5), 0, 0, 0).rotation.x = 0;
   for (const y of [-0.03, 0.03]) box(kinds.stun, 0.066, 0.008, 0.066, mat(0xffd23f), 0, y, 0);
   box(kinds.stun, 0.03, 0.025, 0.03, mat(0x8a8f98, 0.3, 0.8), 0, 0.06, 0);
-  // 誘餌彈：黃黑相間、上面有小喇叭
-  kinds.decoy = new THREE.Group();
-  cyl(kinds.decoy, 0.03, 0.1, mat(0xf2c230, 0.5, 0.2), 0, 0, 0).rotation.x = 0;
-  for (const y of [-0.025, 0.015]) box(kinds.decoy, 0.064, 0.012, 0.064, mat(0x1c1c1c), 0, y, 0);
-  box(kinds.decoy, 0.04, 0.02, 0.04, mat(0x8a8f98, 0.3, 0.8), 0, 0.06, 0);
-  for (let i = 0; i < 3; i++) box(kinds.decoy, 0.034, 0.004, 0.006, mat(0x1c1c1c), 0, 0.071, -0.012 + i * 0.012);
   for (const k of Object.values(kinds)) { k.visible = false; k.scale.setScalar(0.85); gun.add(k); }
   const rhand = arm(root, V(0.0, -0.05, 0.02), V(0.05, -0.2, 0.5), [0.06, 0.07, 0.09]);
   rhand.rotation.x = -0.3;
@@ -831,8 +825,6 @@ function buildNade() {
     molotov: { keys: [[0, {}], [0.4, { py: 0.08, px: -0.06, pz: 0.06, ry: 0.3, fl: 1 }], [1.4, { py: 0.09, px: -0.06, pz: 0.06, ry: 0.35, rx: 0.08, fl: 1 }], [1.8, {}]], sounds: [[0.3, 'whoosh']] },
     // 震撼彈：拿起來慢慢轉一圈看
     stun: { keys: [[0, {}], [0.35, { ...UP, rx: 0.3 }], [1.15, { ...UP, rx: 0.3, gy: Math.PI * 2 }], [1.55, { gy: Math.PI * 2 }]], sounds: [[0.6, 'click'], [0.95, 'click']] },
-    // 誘餌彈：舉起來，左手按兩下上面的按鈕
-    decoy: { keys: [[0, {}], [0.35, { ...UP, rx: 0.45, ...PIN }], [0.48, { ...UP, rx: 0.45, ...PIN, ly: PIN.ly - 0.025 }], [0.6, { ...UP, rx: 0.45, ...PIN }], [0.72, { ...UP, rx: 0.45, ...PIN, ly: PIN.ly - 0.025 }], [0.85, { ...UP, rx: 0.45, ...PIN }], [1.3, {}]], sounds: [[0.48, 'click'], [0.72, 'click']] },
   };
   obj.flame = flame;
   const setKind0 = obj.setKind;
@@ -2367,7 +2359,7 @@ export function createViewModels(camera, playSound) {
   W.c4.gun.scale.setScalar(1.0);
   W.kit = buildKit();
   const nadeVm = buildNade();
-  for (const k of ['frag', 'flash', 'smoke', 'molotov', 'stun', 'decoy']) W[k] = nadeVm;
+  for (const k of ['frag', 'flash', 'smoke', 'molotov', 'stun']) W[k] = nadeVm;
   for (const w of Object.values(W)) { w.root.visible = false; vm.add(w.root); }
   // 單手的刀：左手輕輕握拳放在畫面左下（跟著走路晃，拿出來的時候一起從下面上來）
   const off = new THREE.Group();
