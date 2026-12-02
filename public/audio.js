@@ -1,5 +1,6 @@
 // 音效與背景音樂：全部用 Web Audio 即時合成，不需要音檔
 import { render as renderHitSnd } from './hitsnd.js';
+import { render as renderGunSnd } from './gunsnd.js';
 let ctx = null, sfxBus = null, musicBus = null, noiseBuf = null;
 let out = null; // 有方向的音效：暫時接到左右聲道的 panner，再接到 sfxBus
 let sfxVol = 0.8, musicVol = 0.5, musicWanted = false;
@@ -18,6 +19,7 @@ export function initAudio() {
     applyVolumes();
     if (musicWanted) startMusic();
     setTimeout(buildHitSnd, 60); // 擊殺／打中音效：開好音效後再合成（要 0.2 秒左右，不卡住點擊）
+    setTimeout(buildGunSnd, 400); // 槍聲（還沒做好之前用舊的槍聲）
   } catch { ctx = null; }
 }
 
@@ -50,6 +52,34 @@ function playBuf(b, vol) {
   s.start();
 }
 export function setHitVolume(v) { hitVol = v / 100; }
+// ---------- 槍聲（預先合成好的，每把 3 個版本輪流播） ----------
+let gunSnd = null;
+const gunIdx = {};
+function buildGunSnd() {
+  if (!ctx || gunSnd) return;
+  try {
+    const r = renderGunSnd(ctx.sampleRate), g = {};
+    for (const id in r) g[id] = r[id].map((d) => { const b = ctx.createBuffer(1, d.length, ctx.sampleRate); b.getChannelData(0).set(d); return b; });
+    gunSnd = g;
+  } catch { gunSnd = null; }
+}
+// muffle：0 = 就在旁邊，1 = 很遠（越遠越悶）
+function playGun(id, t, v, m) {
+  const list = gunSnd[id], i = (gunIdx[id] = ((gunIdx[id] || 0) + 1) % list.length);
+  const s = ctx.createBufferSource(), g = ctx.createGain();
+  s.buffer = list[i];
+  s.playbackRate.value = 1 + (Math.random() - 0.5) * 0.04; // 每發音高差一點點
+  g.gain.value = v * 0.85;
+  let node = s;
+  if (m > 0.02) {
+    const f = ctx.createBiquadFilter();
+    f.type = 'lowpass';
+    f.frequency.value = 400 + 16000 * Math.pow(1 - Math.min(1, m) * 0.85, 2);
+    node = s.connect(f);
+  }
+  node.connect(g).connect(out || sfxBus);
+  s.start(t);
+}
 // 擊殺：n = 這回合第幾殺（1～4），5 = 第五殺／ACE（等、等、燈～）
 export function playKill(n, head) {
   if (!hitSnd) return;
@@ -339,10 +369,11 @@ export function sfx(name, volume = 0.5, muffle = 0, when = 0, pan = 0) {
     pn.pan.value = Math.max(-1, Math.min(1, pan));
     pn.connect(sfxBus);
     out = pn;
-    try { SFX[name](ctx.currentTime + when, volume, Math.max(0, Math.min(1, muffle))); } finally { out = null; }
-    setTimeout(() => pn.disconnect(), 1500);
+    try { if (gunSnd?.[name]) playGun(name, ctx.currentTime + when, volume, muffle); else SFX[name](ctx.currentTime + when, volume, Math.max(0, Math.min(1, muffle))); } finally { out = null; }
+    setTimeout(() => pn.disconnect(), 2200);
     return;
   }
+  if (gunSnd?.[name]) { playGun(name, ctx.currentTime + when, volume, Math.max(0, Math.min(1, muffle))); return; }
   SFX[name](ctx.currentTime + when, volume, Math.max(0, Math.min(1, muffle)));
 }
 export function beep(freq, dur = 0.07, vol = 0.15, type = 'square', when = 0) {
