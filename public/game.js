@@ -327,10 +327,10 @@ function releaseNade() {
 let arcAt = 0;
 function updateNadeArc(now) {
   if (!me.nadeHold || !me.alive) return;
-  if (now - arcAt < 60) return;
+  if (now - arcAt < 30) return; // 一邊走一邊瞄也跟得上
   arcAt = now;
   const { L } = nadeLaunch(me.nadeHold.far);
-  effects.showArc(NADE.simulate(curMap.boxes, L.o, L.v, me.kit[me.nadeHold.slot]));
+  effects.showArc(NADE.simulate(curMap.boxes, L.o, L.v, me.kit[me.nadeHold.slot]), curMap.boxes);
 }
 
 // ---------- 閃光彈：自己有沒有被閃到（看視線、角度、距離） ----------

@@ -2,6 +2,7 @@
 import * as THREE from 'three';
 
 const NADE = window.GAME_NADES;
+const MAP = window.GAME_MAP;
 
 function softTexture(inner, outer) {
   const c = document.createElement('canvas');
@@ -274,26 +275,44 @@ export function createEffects(scene, camera, sfx) {
   }
 
   // ---------- 拋物線預覽 ----------
+  // 看得到的部分畫實線；被牆、箱子擋住的部分只畫淡淡的（以前整條都蓋在牆上面，看起來像落在牆前面）
+  // 手榴彈、閃光、震撼在空中就爆的時候：在空中畫一顆點，再拉一條線到地上，才知道是在哪裡爆
   const arcGeo = new THREE.BufferGeometry();
-  const arcLine = new THREE.Line(arcGeo, new THREE.LineDashedMaterial({ color: 0xffffff, dashSize: 0.25, gapSize: 0.15, transparent: true, opacity: 0.85, depthTest: false }));
-  arcLine.renderOrder = 20;
-  arcLine.frustumCulled = false;
-  arcLine.visible = false;
-  scene.add(arcLine);
-  const arcEnd = new THREE.Mesh(new THREE.RingGeometry(0.25, 0.32, 24), new THREE.MeshBasicMaterial({ color: 0xffe066, transparent: true, opacity: 0.9, side: THREE.DoubleSide, depthTest: false }));
-  arcEnd.rotation.x = -Math.PI / 2;
-  arcEnd.renderOrder = 20;
-  arcEnd.visible = false;
-  scene.add(arcEnd);
-  function showArc(sim) {
-    if (!sim) { arcLine.visible = arcEnd.visible = false; return; }
-    const pts = sim.pts.filter((_, i) => i % 2 === 0).map((p) => new THREE.Vector3(...p));
+  const arcMat = (depth, opacity) => new THREE.LineDashedMaterial({ color: 0xffffff, dashSize: 0.25, gapSize: 0.15, transparent: true, opacity, depthTest: depth, depthWrite: false });
+  const arcLine = new THREE.Line(arcGeo, arcMat(true, 0.9));
+  const arcGhost = new THREE.Line(arcGeo, arcMat(false, 0.22));
+  const ringGeo = new THREE.RingGeometry(0.25, 0.32, 24);
+  const ringMat = (depth, opacity) => new THREE.MeshBasicMaterial({ color: 0xffe066, transparent: true, opacity, side: THREE.DoubleSide, depthTest: depth, depthWrite: false });
+  const arcEnd = new THREE.Mesh(ringGeo, ringMat(true, 0.95));
+  const arcEndGhost = new THREE.Mesh(ringGeo, ringMat(false, 0.3));
+  const dropGeo = new THREE.BufferGeometry();
+  const arcDrop = new THREE.Line(dropGeo, new THREE.LineDashedMaterial({ color: 0xffe066, dashSize: 0.12, gapSize: 0.1, transparent: true, opacity: 0.8, depthWrite: false }));
+  const arcAir = new THREE.Mesh(new THREE.SphereGeometry(0.12, 12, 8), new THREE.MeshBasicMaterial({ color: 0xffe066, transparent: true, opacity: 0.95, depthTest: false, depthWrite: false }));
+  const arcParts = [arcLine, arcGhost, arcEnd, arcEndGhost, arcDrop, arcAir];
+  for (const o of arcParts) { o.renderOrder = 20; o.frustumCulled = false; o.visible = false; scene.add(o); }
+  arcEnd.rotation.x = arcEndGhost.rotation.x = -Math.PI / 2;
+  function showArc(sim, boxes) {
+    for (const o of arcParts) o.visible = false;
+    if (!sim) return;
+    // 離手 0.8 公尺內不畫：太靠近鏡頭，會在畫面上變成一條很長的直線
+    const o = sim.pts[0];
+    const pts = sim.pts.filter((p, i, a) => (i % 2 === 0 || i === a.length - 1) && (i === a.length - 1 || Math.hypot(p[0] - o[0], p[1] - o[1], p[2] - o[2]) > 0.8)).map((p) => new THREE.Vector3(...p));
     arcGeo.setFromPoints(pts);
     arcLine.computeLineDistances();
-    arcLine.visible = true;
+    arcLine.visible = arcGhost.visible = true;
     const e = sim.pts[sim.pts.length - 1];
-    arcEnd.position.set(e[0], e[1] - 0.06, e[2]);
-    arcEnd.visible = true;
+    const floor = boxes ? MAP.floorAt(boxes, e[0], e[2], e[1]) : e[1] - 0.08;
+    const air = e[1] - floor > 0.45; // 還在空中就爆
+    const gy = air ? floor : e[1];
+    arcEnd.position.set(e[0], gy + 0.03, e[2]);
+    arcEndGhost.position.copy(arcEnd.position);
+    arcEnd.visible = arcEndGhost.visible = true;
+    if (air) {
+      arcAir.position.set(e[0], e[1], e[2]);
+      dropGeo.setFromPoints([new THREE.Vector3(e[0], e[1], e[2]), new THREE.Vector3(e[0], gy + 0.03, e[2])]);
+      arcDrop.computeLineDistances();
+      arcAir.visible = arcDrop.visible = true;
+    }
   }
 
   function clear() {
