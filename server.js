@@ -76,6 +76,19 @@ const app = express();
 // 網頁和程式每次都先問伺服器有沒有新版（沒變就用瀏覽器存的，不會變慢）
 app.use(express.static(path.join(__dirname, 'public'), { setHeaders: (res) => res.setHeader('Cache-Control', 'no-cache') }));
 app.get('/api/version', (_req, res) => { res.setHeader('Cache-Control', 'no-store'); res.json({ v: VERSION }); });
+// 版本更新紀錄：從 README 的「### 標題（v1.xx）」段落讀出來，新的在前面
+const CHANGELOG = (() => {
+  const out = []; let cur = null;
+  for (const line of fs.readFileSync(path.join(__dirname, 'README.md'), 'utf8').split('\n')) {
+    const h = line.match(/^###\s+(.+?)（(v[\d.]+)）\s*$/);
+    if (h) { cur = { v: h[2], title: h[1], items: [] }; out.push(cur); continue; }
+    if (/^#/.test(line)) { cur = null; continue; }
+    if (cur && /^- /.test(line)) cur.items.push(line.slice(2).trim());
+    else if (cur && /^\s+\S/.test(line) && cur.items.length) cur.items[cur.items.length - 1] += ' ' + line.trim();
+  }
+  return out.reverse();
+})();
+app.get('/api/changelog', (_req, res) => { res.setHeader('Cache-Control', 'no-cache'); res.json(CHANGELOG); });
 app.use('/vendor/three', express.static(path.join(__dirname, 'node_modules/three/build')));
 app.get('/health', (_req, res) => res.send('ok'));
 app.get('/api/stats', (_req, res) => {

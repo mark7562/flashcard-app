@@ -298,6 +298,27 @@ export function initMenu(handlers) {
   });
   for (const b of document.querySelectorAll('[data-go]')) b.addEventListener('click', () => go(b.dataset.go, b.dataset.back !== undefined));
 
+  // 版本更新紀錄：有新版本時按鈕旁邊亮 NEW，點進去就算看過
+  (() => {
+    const VER = $('verTag').textContent.trim();
+    let seen = null; try { seen = localStorage.getItem('newsSeen'); } catch (_) {}
+    if (seen !== VER) $('newsDot').classList.remove('hidden');
+    const esc = (t) => t.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+    const md = (t) => esc(t).replace(/\*\*(.+?)\*\*/g, '<b>$1</b>').replace(/`(.+?)`/g, '<code>$1</code>');
+    let loaded = false;
+    const open = () => {
+      try { localStorage.setItem('newsSeen', VER); } catch (_) {}
+      $('newsDot').classList.add('hidden');
+      if (loaded) return;
+      fetch('/api/changelog').then((r) => r.json()).then((list) => {
+        loaded = true;
+        $('newsList').innerHTML = list.length ? list.map((e, i) => `<details${i < 1 ? ' open' : ''}><summary><span class="nv">${esc(e.v)}</span><span>${md(e.title)}</span></summary><ul>${e.items.map((x) => `<li>${md(x)}</li>`).join('')}</ul></details>`).join('') : '<p class="hint">還沒有更新紀錄</p>';
+      }).catch(() => { $('newsList').innerHTML = '<p class="hint">讀取失敗，請稍後再試</p>'; });
+    };
+    $('newsBtn').addEventListener('click', open);
+    $('verTag').addEventListener('click', () => { if (!$('scrMain').classList.contains('hidden')) { go('scrNews'); open(); } });
+  })();
+
   $('play').addEventListener('click', () => {
     if (!profile.name.trim()) {
       go('scrCustom');

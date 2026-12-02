@@ -48,6 +48,7 @@
         <button class="nbtn" data-go="scrLoadout"><span class="ic">✦</span>裝備</button>
         <button class="nbtn" data-go="scrHelp"><span class="ic">✚</span>操作說明</button>
         <button id="openSettings" class="nbtn"><span class="ic">⚙</span>設定</button>
+        <button id="newsBtn" class="nbtn" data-go="scrNews"><span class="ic">✎</span>版本更新<span id="newsDot" class="newdot hidden">NEW</span></button>
       </nav>
       <p id="status" class="status"></p>
     </section>
@@ -248,7 +249,16 @@
       </div>
     </section>
 
-    <div class="ver">v1.75</div>
+    <!-- 版本更新紀錄 -->
+    <section id="scrNews" class="scr hidden">
+      <div class="npanel wide">
+        <h2 class="ntitle">版本更新<small>PATCH NOTES</small></h2>
+        <div id="newsList" class="news"><p class="hint">讀取中…</p></div>
+        <button class="nbtn primary small" data-go="scrMain" data-back>返回</button>
+      </div>
+    </section>
+
+    <div id="verTag" title="看版本更新" class="ver">v1.76</div>
   </div>
 
   <!-- ===== 設定（標題畫面和遊戲中都能開） ===== -->
