@@ -1979,9 +1979,6 @@ function record(p, now) {
   while (p.history.length && p.history[0].t < now - 1000) p.history.shift();
 }
 
-// 伺服器啟動時先把每張地圖的尋路網格算好
-function prepare() { for (const id of MAP.order) { navFor(MAP.get(id)); navFor(MAP.get(id), true); } }
-
 // ======================================================================
 // 爆破競賽：每個機器人有自己的個性（愛用的槍、花錢風格、大不大方、愛帶什麼投擲物、穿什麼甲）
 // ======================================================================
@@ -2290,4 +2287,4 @@ function warm() {
     if (MAP.zombieMaps.includes(id)) navFor(map, true);
   }
 }
-module.exports = { warm, command, mateShot, spot, contact, compPickup, move, followPath, jump, LEVELS, NAMES, pickLoadout, makeBrain, resetBrain, think, hear, damaged, prepare, navFor, findPath };
+module.exports = { warm, command, mateShot, spot, contact, compPickup, move, followPath, jump, LEVELS, NAMES, pickLoadout, makeBrain, resetBrain, think, hear, damaged, navFor, findPath };

@@ -68,11 +68,11 @@
     },
     deagle: {
       id: 'deagle', slot: 'secondary', name: '沙鷹 .50', short: '沙鷹', icon: '🔫',
-      mag: 7, fireMs: 340, reloadMs: 1700, reloadEmptyMs: 2000, body: 38, head: 100, speed: 1.05,
-      spread: [0.004, 0.05, 0.1], recoil: 0.75, kick: 0.06, falloff: [15, 40, 0.8], lockBack: true,
+      mag: 7, fireMs: 340, reloadMs: 1700, reloadEmptyMs: 2000, body: 44, head: 115, speed: 1.05,
+      spread: [0.004, 0.05, 0.1], recoil: 0.75, kick: 0.06, falloff: [25, 60, 0.88], lockBack: true,
       pen: 0.9,
       ads: { zoom: 1.25, ms: 170, spread: 0.4, speed: 0.85 },
-      desc: '身體三發、爆頭一發擊倒；只有 7 發、後座很大',
+      desc: '最強的手槍：任何距離爆頭一發、身體三發；後座很大，要練',
     },
     knife: {
       id: 'knife', slot: 'melee', name: '戰術刀', short: '刀', icon: '🔪', melee: true,
@@ -85,7 +85,7 @@
     lmg: {
       id: 'lmg', slot: 'primary', name: 'M249', short: 'M249', icon: '🔫',
       mag: 50, fireMs: 82, reloadMs: 4300, reloadEmptyMs: 4900, body: 19, head: 50, speed: 0.82,
-      spread: [0.012, 0.075, 0.13], recoil: 0.12, kick: 0.0055, falloff: [20, 50, 0.75], settle: { per: 0.05, min: 0.5 },
+      spread: [0.012, 0.075, 0.13], recoil: 0.12, kick: 0.0055, falloff: [20, 50, 0.75], settle: { per: 0.05, min: 0.7 },
       rc: { up: 0.009, climb: 12, side: 0.011, sway: 8, dir: 1, tail: 0.12 }, pen: 0.75,
       ads: { zoom: 1.35, ms: 330, spread: 0.5, speed: 0.6 },
       desc: '50 發彈匣；單發傷害低但能一直壓制；站著連射會稍微變準，邊走邊打很散；換彈超久、走路很慢',
@@ -109,26 +109,26 @@
     autoshotgun: {
       id: 'autoshotgun', slot: 'primary', name: 'M1014 自動霰彈', short: 'M1014', icon: '💥',
       mag: 8, fireMs: 260, reloadMs: 2600, reloadEmptyMs: 3000, body: 11, head: 16, speed: 0.95,
-      spread: [0.01, 0.05, 0.09], recoil: 0.5, kick: 0.025, pellets: 8, pelletSpread: 0.085, moveSpread: 1.3, falloff: [5, 18, 0.25],
+      spread: [0.01, 0.05, 0.09], recoil: 0.5, kick: 0.025, pellets: 8, pelletSpread: 0.085, moveSpread: 1.3, falloff: [8, 22, 0.45],
       pen: 0.5,
       ads: { zoom: 1.15, ms: 180, spread: 0.8, speed: 0.8 },
       desc: '不用泵動、可以連發，近距離兩發擊倒；彈丸傷害比較低、彈匣小',
     },
     mpistol: {
       id: 'mpistol', slot: 'secondary', name: 'M93 機槍手槍', short: 'M93', icon: '🔫',
-      mag: 18, fireMs: 62, reloadMs: 1500, reloadEmptyMs: 1800, body: 15, head: 40, speed: 1.05,
-      spread: [0.012, 0.045, 0.08], recoil: 0.2, kick: 0.009, falloff: [6, 18, 0.55], lockBack: true,
-      rc: { up: 0.011, climb: 6, side: 0.011, sway: 3, dir: 1 }, pen: 0.45,
+      mag: 18, fireMs: 62, reloadMs: 1500, reloadEmptyMs: 1800, body: 18, head: 45, speed: 1.05,
+      spread: [0.012, 0.045, 0.08], recoil: 0.2, kick: 0.009, falloff: [10, 24, 0.65], lockBack: true,
+      rc: { up: 0.011, climb: 6, side: 0.011, sway: 3, dir: 1 }, pen: 0.55,
       ads: { zoom: 1.15, ms: 120, spread: 0.6, speed: 0.85 },
       desc: '全自動手槍，射速超快但很散；近距離救命用',
     },
     revolver: {
       id: 'revolver', slot: 'secondary', name: '.357 左輪', short: '左輪', icon: '🔫',
-      mag: 6, fireMs: 390, reloadMs: 2300, reloadEmptyMs: 2300, body: 45, head: 105, speed: 1.05,
-      spread: [0.0018, 0.05, 0.1], recoil: 0.8, kick: 0.065, falloff: [30, 60, 0.9],
+      mag: 6, fireMs: 390, reloadMs: 2300, reloadEmptyMs: 2300, body: 40, head: 100, speed: 1.05,
+      spread: [0.0018, 0.05, 0.1], recoil: 0.8, kick: 0.065, falloff: [30, 60, 0.85],
       pen: 0.85,
       ads: { zoom: 1.3, ms: 170, spread: 0.3, speed: 0.85 },
-      desc: '6 發；很準、遠距離也有力，身體三發、爆頭一發；射速慢、換彈慢',
+      desc: '6 發；最準、後座小、比沙鷹便宜；30 公尺內爆頭一發；射速慢、換彈慢',
     },
     // ---------- 第三批：進攻方專用（爆破模式／爆破競賽只有進攻方能買；防守方的對應槍見 PAIR） ----------
     ak: {
@@ -287,8 +287,8 @@
     plantTeam: 600, plant: 300, defuse: 300, // 進攻方輸了但有埋包：全隊加；埋包、拆包的人自己加
     buyMs: 15000, // 開打後還能買幾秒（要待在出生區）
     price: {
-      pistol: 0, tt33: 0, mpistol: 500, revolver: 600, deagle: 700,
-      sawedoff: 1000, mac10: 1050, shotgun: 1100, smg: 1200, aks: 1800, autoshotgun: 2000, burst: 2000, ak: 2700, carbine: 2900, rifle: 3000, dmr: 3800, sniper: 4700, lmg: 3800,
+      pistol: 0, tt33: 0, mpistol: 500, revolver: 500, deagle: 700,
+      sawedoff: 1000, mac10: 1050, shotgun: 1100, smg: 1200, aks: 1800, autoshotgun: 1500, burst: 2000, ak: 2700, carbine: 2900, rifle: 3000, dmr: 3800, sniper: 4700, lmg: 4500,
       flash: 200, smoke: 300, frag: 300, stun: 300, molotov: 500, decoy: 50,
       light: 600, heavy: 1100, regen: 1300, kit: 400,
     },
