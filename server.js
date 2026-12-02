@@ -2188,6 +2188,7 @@ if (require.main === module) {
   setInterval(tick, TICK_MS);
   server.listen(PORT, () => {
   console.log(`方塊戰場伺服器啟動：http://localhost:${PORT}`);
+  setTimeout(() => { const t = Date.now(); BOT.warm(); console.log(`地圖網格預先算好（${Date.now() - t} ms）`); }, 50);
 });
 } else {
   module.exports = {

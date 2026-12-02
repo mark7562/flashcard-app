@@ -660,6 +660,9 @@ function think(p, r, now, dt, api) {
   if (r.mode === 'comp') compThink(p, r, now, api);
   if (r.mode === 'comp' && r.phase === 'post' && p.alive) { lootThink(p, r, now, dt); record(p, now); return; } // 回合結束：去撿地上的槍
   if (r.phase !== 'live') { record(p, now); return; }
+  // 開戰那一刻：機器人錯開幾十毫秒才開始動（10 個機器人同一格一起算路線，伺服器會卡一下，大家的延遲都跳高）
+  if (b.wakeRound !== r.round) { b.wakeRound = r.round; if (r.wakeR !== r.round) { r.wakeR = r.round; r.wakeN = 0; } b.wakeAt = now + (r.wakeN++) * 60; }
+  if (now < b.wakeAt) { record(p, now); return; }
   const map = MAP.get(r.rules.map), nav = navFor(map);
   // 生化模式：殭屍、英雄都是近戰追人，用另一套比較簡單的腦
   if (r.z && (p.team === 1 || p.zrole === 'hero')) return chaseThink(p, r, now, dt, api, map, nav);
@@ -2278,4 +2281,13 @@ function cmdObjective(p, b, r, nav, now, o) {
     default: return { goal: m.pt, look: o.look };
   }
 }
-module.exports = { command, mateShot, spot, contact, compPickup, move, followPath, jump, LEVELS, NAMES, pickLoadout, makeBrain, resetBrain, think, hear, damaged, prepare, navFor, findPath };
+// 伺服器一開就先把每張地圖的走路網格、守點位置算好（不要等到第一場開戰那一格才算，會卡住大家）
+function warm() {
+  for (const id of MAP.order) {
+    const map = MAP.get(id); if (!map) continue;
+    const nav = navFor(map);
+    if (MAP.bombMaps.includes(id)) defPositions(nav);
+    if (MAP.zombieMaps.includes(id)) navFor(map, true);
+  }
+}
+module.exports = { warm, command, mateShot, spot, contact, compPickup, move, followPath, jump, LEVELS, NAMES, pickLoadout, makeBrain, resetBrain, think, hear, damaged, prepare, navFor, findPath };
