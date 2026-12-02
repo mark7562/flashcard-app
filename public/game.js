@@ -203,6 +203,7 @@ function physics(dt) {
   if (!MAP.inBounds(curMap, me.x, me.z)) { me.x = ox; me.vx = 0; }
   moveAxis('z', me.vz * dt);
   if (!MAP.inBounds(curMap, me.x, me.z)) { me.z = oz; me.vz = 0; }
+  bodyBlock();
 
   me.onGround = false;
   me.y += me.vy * dt;
@@ -213,6 +214,29 @@ function physics(dt) {
     me.vy = 0;
   }
   if (me.y <= 0) { me.y = 0; me.vy = 0; me.onGround = true; }
+}
+
+// 敵人有碰撞體積：不能從敵人身上穿過去（隊友可以穿過，免得在窄路互卡）
+const BODY_R = PW * 2;
+function bodyBlock() {
+  if (!me.alive) return;
+  for (const r of remotes.values()) {
+    if (!r.alive || r.corpse || r.team === me.team) continue;
+    const g = r.group.position;
+    if (Math.abs(g.y - me.y) > PH - 0.1) continue; // 站在別人頭上／從上面跳過去
+    const dx = me.x - g.x, dz = me.z - g.z, d = Math.hypot(dx, dz);
+    if (d >= BODY_R) continue;
+    // 往外推（剛好重疊在同一點就往自己面向的反方向推）
+    const nx = d > 1e-4 ? dx / d : Math.sin(me.yaw), nz = d > 1e-4 ? dz / d : Math.cos(me.yaw);
+    const push = BODY_R - d;
+    const px = me.x + nx * push, pz = me.z + nz * push;
+    if (!hitBox(px, me.y, pz) && MAP.inBounds(curMap, px, pz)) { me.x = px; me.z = pz; }
+    else if (!hitBox(px, me.y, me.z) && MAP.inBounds(curMap, px, me.z)) me.x = px;
+    else if (!hitBox(me.x, me.y, pz) && MAP.inBounds(curMap, me.x, pz)) me.z = pz;
+    // 往敵人方向的速度去掉（撞到人就停，不會一直磨過去）
+    const vn = me.vx * nx + me.vz * nz;
+    if (vn < 0) { me.vx -= vn * nx; me.vz -= vn * nz; }
+  }
 }
 
 // ---------- 射線（客戶端只用來畫軌跡，命中由伺服器判定） ----------
@@ -382,9 +406,11 @@ function canAct() {
   const b = room?.bomb;
   if (!isBomb() || room.phase !== 'live' || !me.alive || !b || frozen()) return null;
   if (me.team === room.attackTeam && b.st === 'carried' && b.carrier === me.id && siteHere(me.x, me.z)) return 'plant';
-  if (me.team !== room.attackTeam && b.st === 'planted' && Math.hypot(b.x - me.x, b.z - me.z) <= 1.7 && Math.abs(b.y - me.y) < 1.5) return 'defuse';
+  if (me.team !== room.attackTeam && b.st === 'planted' && Math.hypot(b.x - me.x, b.z - me.z) <= 1.7 && Math.abs(b.y - me.y) < 1.5 && !mateDefusing()) return 'defuse';
   return null;
 }
+// 隊友已經在拆了（一次只能一個人拆）
+function mateDefusing() { for (const [id, a] of actors) if (id !== me.id && a.kind === 'defuse') return true; return false; }
 function startAct(viaFire = false) {
   const kind = canAct();
   if (!kind || me.acting) return;
@@ -541,6 +567,30 @@ function strikeHeavy() {
   if (w.id === 'hammer') setTimeout(() => { shake = Math.max(shake, 0.55); }, 150); // 大錘砸到地上：畫面大晃
   meleeSound(w.heavy.range, 0.1);
 }
+// 從自己的眼睛看不看得到這個人（頭、胸口、腳，任何一點沒被牆／箱子／煙擋住就算看到）
+function segBlocked(o, t) {
+  const dx = t[0] - o[0], dy = t[1] - o[1], dz = t[2] - o[2];
+  for (const b of curMap.boxes) {
+    let t0 = 0, t1 = 1, ok = true;
+    for (const [k, d] of [[0, dx], [1, dy], [2, dz]]) {
+      if (Math.abs(d) < 1e-9) { if (o[k] < b.min[k] || o[k] > b.max[k]) { ok = false; break; } continue; }
+      let a = (b.min[k] - o[k]) / d, c = (b.max[k] - o[k]) / d;
+      if (a > c) [a, c] = [c, a];
+      if (a > t0) t0 = a; if (c < t1) t1 = c;
+      if (t0 > t1) { ok = false; break; }
+    }
+    if (ok && t1 > 0.001 && t0 < 0.999) return true;
+  }
+  return false;
+}
+function canSee(g, now) {
+  const o = [camera.position.x, camera.position.y, camera.position.z], smokes = effects.smokeList();
+  for (const h of [1.6, 1.05, 0.4]) {
+    const t = [g.x, g.y + h, g.z];
+    if (!segBlocked(o, t) && !NADE.segSmoke(o, t, smokes, now)) return true;
+  }
+  return false;
+}
 // 刀砍到牆會有金屬聲（砍到人的聲音等伺服器回報命中再播）
 function meleeSound(range, delay) {
   camera.getWorldDirection(camDir);
@@ -679,7 +729,7 @@ function updateBombHud(now) {
   else if (b.st === 'dropped') st = att ? '⚠ 炸彈掉在地上，快去撿！' : '炸彈掉了：別讓他們撿回去';
   else if (b.st === 'planted') {
     const left = Math.max(0, Math.ceil((b.explodeAt - now) / 1000));
-    st = `💣 炸彈在 ${b.site} 包點 · ${left} 秒` + (act ? ` · 按住${IS_TOUCH ? '「拆彈」' : key}拆彈` : att ? ' · 守住它' : ' · 快去拆彈');
+    st = `💣 炸彈在 ${b.site} 包點 · ${left} 秒` + (act ? ` · 按住${IS_TOUCH ? '「拆彈」' : key}拆彈` : att ? ' · 守住它' : mateDefusing() ? ' · 隊友正在拆，掩護他' : ' · 快去拆彈');
   }
   const txt = `${role}${st ? '　' + st : ''}`;
   if ($('bombInfo').textContent !== txt) $('bombInfo').textContent = txt;
@@ -706,10 +756,10 @@ function updateBombHud(now) {
     const d = Math.hypot(r.group.position.x - camera.position.x, r.group.position.z - camera.position.z);
     if (d < 20 && Math.random() < 0.04) sfx(x.kind === 'plant' ? 'keypad' : 'defuse', 0.3 / (1 + d * 0.15));
   }
-  // 炸彈標記：進攻方看得到炸彈在誰身上／掉在哪；埋下後所有人都看得到
+  // 炸彈標記：只有進攻方看得到（在誰身上、掉在哪、埋在哪）；防守方要自己找
   if (bombMark) {
     let pos = null;
-    if (b && b.st === 'planted') pos = [b.x, b.y + 1.2, b.z];
+    if (b && b.st === 'planted' && att) pos = [b.x, b.y + 1.2, b.z];
     else if (b && b.st === 'dropped' && att) pos = [b.x, b.y + 1.2, b.z];
     else if (b && b.st === 'carried' && att && b.carrier !== me.id) { const r = remotes.get(b.carrier); if (r?.alive) pos = [r.group.position.x, r.group.position.y + 2.7, r.group.position.z]; }
     bombMark.visible = !!pos;
@@ -1254,8 +1304,8 @@ function sendBuy(id) {
 // 商店的欄位：同類型的放在一起（像瓦羅蘭特那樣一欄一類）
 const SHOP_COLS = [
   ['手槍', ['tt33', 'pistol', 'mpistol', 'revolver', 'deagle'], '#9fc3e6'],
-  ['衝鋒槍・霰彈槍', ['mac10', 'smg', 'sawedoff', 'shotgun', 'autoshotgun'], '#7dffa8'],
-  ['步槍', ['aks', 'burst', 'ak', 'carbine', 'rifle'], '#ffbe0b'],
+  ['衝鋒槍・霰彈槍', ['mac10', 'smg', 'p90', 'sawedoff', 'shotgun', 'autoshotgun'], '#7dffa8'],
+  ['步槍', ['aks', 'burst', 'ak', 'carbine', 'rifle', 'g3'], '#ffbe0b'],
   ['狙擊槍・機槍', ['dmr', 'sniper', 'lmg'], '#ff6b8b'],
   ['投擲物', ['flash', 'smoke', 'frag', 'stun', 'molotov'], '#c08bff'],
   ['裝備', ['light', 'heavy', 'regen', 'kit'], '#3d9bff'],
@@ -3114,10 +3164,10 @@ function frame() {
       // 埋彈／拆彈的人蹲下去
       const want = r.alive && actors.has(id) ? 1 : 0;
       r.fig.setKneel(r.fig.kneel + Math.max(-dt * 5, Math.min(dt * 5, want - r.fig.kneel)));
-      // 敵人的名字：隔著煙霧看不到
+      // 敵人的名字：要真的看得到人才顯示（躲在箱子後面、隔著煙霧都看不到）
       if (r.fig.label && r.team !== me.team && !r.corpse) {
-        const g = r.group.position;
-        r.fig.label.visible = !NADE.segSmoke([camera.position.x, camera.position.y, camera.position.z], [g.x, g.y + 1.6, g.z], effects.smokeList(), now);
+        if (!r.alive) r.fig.label.visible = false;
+        else if (!(now < r.seeAt)) { r.seeAt = now + 90 + Math.random() * 40; r.fig.label.visible = canSee(r.group.position, now); }
       }
     }
   }

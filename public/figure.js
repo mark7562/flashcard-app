@@ -176,6 +176,22 @@ export function makeFigure(color, name = null, opts = {}) {
   part(sawedoff, 0.1, 0.05, 0.18, akW, 0, -0.03, -0.16); // 護木
   part(sawedoff, 0.08, 0.08, 0.12, dark, 0, 0.01, 0.0);
   part(sawedoff, 0.06, 0.15, 0.07, akW, 0, -0.09, 0.08, -0.55); // 鋸短的握把
+  // P90：短短一塊、上面一條半透明彈匣
+  const p90Mag = new THREE.MeshStandardMaterial({ color: 0x8a96a0, roughness: 0.2, transparent: true, opacity: 0.6 });
+  const p90 = new THREE.Group();
+  part(p90, 0.08, 0.13, 0.5, dark, 0, -0.01, -0.04);
+  part(p90, 0.07, 0.035, 0.36, p90Mag, 0, 0.07, -0.08);
+  part(p90, 0.03, 0.03, 0.08, dark, 0, 0.0, -0.33);
+  part(p90, 0.05, 0.05, 0.05, poly, 0, 0.11, -0.18); // 瞄具
+  // G3：長、直彈匣、細護木、固定槍托
+  const g3 = new THREE.Group();
+  part(g3, 0.075, 0.1, 0.46, dark, 0, 0, -0.12);
+  part(g3, 0.09, 0.08, 0.26, poly, 0, -0.01, -0.46); // 護木
+  part(g3, 0.03, 0.03, 0.34, dark, 0, 0.01, -0.72);
+  part(g3, 0.03, 0.03, 0.2, steel, -0.03, 0.05, -0.42); // 拉柄管
+  part(g3, 0.055, 0.16, 0.07, poly, 0, -0.12, -0.2, 0.12); // 直彈匣
+  part(g3, 0.05, 0.12, 0.06, poly, 0, -0.1, 0.02, -0.35);
+  part(g3, 0.065, 0.11, 0.26, poly, 0, -0.03, 0.23, 0.08); // 槍托
   const tt33 = new THREE.Group();
   part(tt33, 0.045, 0.055, 0.27, dark, 0, 0.02, -0.12);
   part(tt33, 0.045, 0.13, 0.065, akW, 0, -0.07, -0.02, -0.22);
@@ -200,9 +216,9 @@ export function makeFigure(color, name = null, opts = {}) {
   // 炸彈：雙手捧在胸前的方塊（橄欖綠＋紅燈）
   const olive = new THREE.MeshStandardMaterial({ color: 0x4a4a32, roughness: 0.75 });
   const c4 = melee([[0.26, 0.08, 0.16, olive, 0, -0.02, -0.18], [0.27, 0.03, 0.04, dark, 0, -0.02, -0.12], [0.05, 0.03, 0.05, new THREE.MeshBasicMaterial({ color: 0xff2020 }), 0.08, 0.035, -0.22]]);
-  arm.add(c4, claw, herosword, gun, pistol, knife, smg, shotgun, sniper, dmr, deagle, nade, lmg, burst, carbine, autoshotgun, mpistol, revolver, ak, aks, mac10, sawedoff, tt33, butterfly, karambit, bat, axe, hammer, baton, katana, tknife);
+  arm.add(c4, claw, herosword, gun, pistol, knife, smg, shotgun, sniper, dmr, deagle, nade, lmg, burst, carbine, autoshotgun, mpistol, revolver, ak, aks, mac10, sawedoff, tt33, p90, g3, butterfly, karambit, bat, axe, hammer, baton, katana, tknife);
   const NADE_COLORS = { frag: 0x3d5a2a, flash: 0x9aa3ad, smoke: 0x5b6b5a, molotov: 0x8a5a2a, stun: 0x2f6fd6 };
-  const weapons = { c4, rifle: gun, pistol, knife, smg, shotgun, sniper, dmr, deagle, nade, lmg, burst, carbine, autoshotgun, mpistol, revolver, ak, aks, mac10, sawedoff, tt33, butterfly, karambit, bat, axe, hammer, baton, katana, tknife, claw, herosword };
+  const weapons = { c4, rifle: gun, pistol, knife, smg, shotgun, sniper, dmr, deagle, nade, lmg, burst, carbine, autoshotgun, mpistol, revolver, ak, aks, mac10, sawedoff, tt33, p90, g3, butterfly, karambit, bat, axe, hammer, baton, katana, tknife, claw, herosword };
   for (const m of [body, head]) m.castShadow = true;
   group.add(body, head, visor, arm);
 

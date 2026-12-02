@@ -21,7 +21,7 @@ const { WEAPONS } = WPN;
 // spot：巡邏時去搶戰術位置（高台、掩體）的機率  guardMs：守點多久  jumpy：閃躲時順便跳的機率
 // 每種槍的舒適距離（公尺）：超出這個距離（再多 25%）就不跟人站著對槍——先找掩體、或繞近再打
 // 衝鋒槍、霰彈槍 20、手槍 25、沙鷹／左輪 35，步槍、狙擊槍、輕機槍不限
-const COMFORT = { smg: 20, mac10: 20, mpistol: 20, shotgun: 20, autoshotgun: 20, sawedoff: 20, pistol: 25, tt33: 25, deagle: 35, revolver: 35 };
+const COMFORT = { smg: 20, mac10: 20, p90: 22, mpistol: 20, shotgun: 20, autoshotgun: 20, sawedoff: 20, pistol: 25, tt33: 25, deagle: 35, revolver: 35 };
 const MEMORY_MS = 800; // 敵人躲起來多久之內還算「在交戰」
 
 const LEVELS = {
@@ -47,9 +47,9 @@ const LEVELS = {
 
 // 每個難度挑主武器的比例（新手比較少拿狙擊槍）；scope：開好鏡之後還要再瞄多久才開槍
 const KIT_WEIGHTS = {
-  easy: { primary: { rifle: 2.5, ak: 2, aks: 1, burst: 1, carbine: 1.5, smg: 2, mac10: 1.5, lmg: 1, shotgun: 1, sawedoff: 0.7, autoshotgun: 1, sniper: 0.5, dmr: 1 }, secondary: { pistol: 2, tt33: 1.5, mpistol: 1.5, deagle: 1, revolver: 0.5 }, scope: [900, 1500] },
-  normal: { primary: { rifle: 2, ak: 2, aks: 1, burst: 1.5, carbine: 1.5, smg: 1.5, mac10: 1.2, lmg: 1, shotgun: 1, sawedoff: 0.7, autoshotgun: 1, sniper: 1.2, dmr: 1.5 }, secondary: { pistol: 1.2, tt33: 1, mpistol: 1.5, deagle: 1.5, revolver: 1 }, scope: [550, 1000] },
-  hard: { primary: { rifle: 2, ak: 2.5, aks: 1, burst: 2, carbine: 1.5, smg: 1.5, mac10: 1.2, lmg: 1, shotgun: 1, sawedoff: 0.7, autoshotgun: 1, sniper: 2, dmr: 2 }, secondary: { pistol: 1, tt33: 1, mpistol: 1.5, deagle: 2, revolver: 1.5 }, scope: [320, 650] },
+  easy: { primary: { rifle: 2.5, ak: 2, aks: 1, burst: 1, carbine: 1.5, smg: 2, mac10: 1.5, p90: 1.2, g3: 0.8, lmg: 1, shotgun: 1, sawedoff: 0.7, autoshotgun: 1, sniper: 0.5, dmr: 1 }, secondary: { pistol: 2, tt33: 1.5, mpistol: 1.5, deagle: 1, revolver: 0.5 }, scope: [900, 1500] },
+  normal: { primary: { rifle: 2, ak: 2, aks: 1, burst: 1.5, carbine: 1.5, smg: 1.5, mac10: 1.2, p90: 1, g3: 1.2, lmg: 1, shotgun: 1, sawedoff: 0.7, autoshotgun: 1, sniper: 1.2, dmr: 1.5 }, secondary: { pistol: 1.2, tt33: 1, mpistol: 1.5, deagle: 1.5, revolver: 1 }, scope: [550, 1000] },
+  hard: { primary: { rifle: 2, ak: 2.5, aks: 1, burst: 2, carbine: 1.5, smg: 1.5, mac10: 1.2, p90: 1, g3: 1.5, lmg: 1, shotgun: 1, sawedoff: 0.7, autoshotgun: 1, sniper: 2, dmr: 2 }, secondary: { pistol: 1, tt33: 1, mpistol: 1.5, deagle: 2, revolver: 1.5 }, scope: [320, 650] },
 };
 function weighted(table) {
   const entries = Object.entries(table);
@@ -618,6 +618,18 @@ function underDeck(p, nav) {
   for (const hh of hs) { const d = Math.hypot(hh.bot[0] - p.x, hh.bot[1] - p.z); if (d < bd) { bd = d; best = hh; } }
   return best.bot;
 }
+// 敵人有碰撞體積（跟玩家那邊一樣：0.7 公尺內不能再靠近；已經重疊了可以往外走）
+const ENEMY_R = 0.7;
+function enemyFree(p, x, z) {
+  const r = p.room;
+  if (!r) return true;
+  for (const q of r.players.values()) {
+    if (q === p || !q.alive || q.team === p.team || Math.abs(q.y - p.y) > 1.7) continue;
+    const d = Math.hypot(x - q.x, z - q.z);
+    if (d < ENEMY_R && d < Math.hypot(p.x - q.x, p.z - q.z)) return false;
+  }
+  return true;
+}
 function move(p, b, nav, mx, mz, speed, dt) {
   const out = underDeck(p, nav);
   if (out) { mx = out[0] - p.x; mz = out[1] - p.z; }
@@ -628,9 +640,10 @@ function move(p, b, nav, mx, mz, speed, dt) {
     const nx = p.x + mx * sp, nz = p.z + mz * sp;
     const lim = nav.half - 0.5;
     const inside = (x, z) => Math.abs(x) < lim && Math.abs(z) < lim && MAP.inBounds(nav.map, x, z);
-    if (inside(nx, nz) && nav.bodyFree(nx, p.y, nz)) { p.x = nx; p.z = nz; }
-    else if (inside(nx, p.z) && nav.bodyFree(nx, p.y, p.z)) p.x = nx;
-    else if (inside(p.x, nz) && nav.bodyFree(p.x, p.y, nz)) p.z = nz;
+    const ok = (x, z) => inside(x, z) && nav.bodyFree(x, p.y, z) && enemyFree(p, x, z);
+    if (ok(nx, nz)) { p.x = nx; p.z = nz; }
+    else if (ok(nx, p.z)) p.x = nx;
+    else if (ok(p.x, nz)) p.z = nz;
     else blocked = true;
   }
   const floor = nav.footFloor(p.x, p.z, p.y);
@@ -948,7 +961,7 @@ function think(p, r, now, dt, api) {
       const f = followPath(p, b);
       if (f) { mx += f.mx; mz += f.mz; if (f.jump) wantJump = true; } else { mx += dx / dist; mz += dz / dist; }
       b.strafeDir = 0;
-    } else if ((W.id === 'smg' || W.id === 'mac10') && dist > 14) { mx += dx / dist * 0.6; mz += dz / dist * 0.6; }
+    } else if ((W.id === 'smg' || W.id === 'mac10' || W.id === 'p90') && dist > 14) { mx += dx / dist * 0.6; mz += dz / dist * 0.6; }
     if (p.adsSince) b.strafeDir = 0; // 開鏡時站穩
     if (b.strafeDir && !W.melee) {
       // 閃躲時不要從高台上掉下去
@@ -1184,6 +1197,36 @@ function coverNear(boxes, x, z, y) {
 }
 // 下包後的躲藏點：炸彈周圍 4～20 公尺、看得到炸彈、旁邊有掩體（每回合隨機重抽，順序打亂）
 const POST_GAP = 6; // 隊友之間至少隔幾公尺
+// 防守方不知道炸彈埋在包點的哪裡：要自己找（看到炸彈、或走到附近聽到嗶嗶聲才知道），找到後全隊都知道
+const SEE_BOMB = 28, HEAR_BOMB = 5;
+function bombSpot(r, p, bomb, st, nav, now) {
+  const I = r.bombIntel && r.bombIntel.round === r.round && r.bombIntel.at === bomb.plantedAt ? r.bombIntel
+    : (r.bombIntel = { round: r.round, at: bomb.plantedAt, known: false, pts: null, claim: new Map() });
+  if (!I.known) {
+    const d = Math.hypot(bomb.x - p.x, bomb.z - p.z);
+    if (d < HEAR_BOMB || (d < SEE_BOMB && !segmentBlocked([p.x, p.y + 1.6, p.z], [bomb.x, bomb.y + 0.3, bomb.z], nav.map.boxes))) I.known = true;
+    else if ([...r.players.values()].some((q) => q.alive && q.team === p.team && q.actKind === 'defuse')) I.known = true;
+  }
+  if (I.known) return { known: true, x: bomb.x, z: bomb.z };
+  // 還沒找到：把包點切成格子，一格一格去看（走到附近就算看過）
+  if (!I.pts) {
+    I.pts = [];
+    for (let x = st.x1 + 2; x <= st.x2 - 2; x += 4) for (let z = st.z1 + 2; z <= st.z2 - 2; z += 4) if (walkableAt(nav, x, z)) I.pts.push([x, z]);
+    if (!I.pts.length) I.pts.push([st.c[0], st.c[1]]);
+  }
+  for (const q of r.players.values()) if (q.alive && q.team === p.team) I.pts = I.pts.filter((c) => Math.hypot(c[0] - q.x, c[1] - q.z) > 3.5);
+  if (!I.pts.length) { I.known = true; return { known: true, x: bomb.x, z: bomb.z }; } // 整個包點都看過了：一定找得到
+  // 每個機器人去找不同的格子（離自己最近、別人還沒認領的）
+  const mine = I.claim.get(p.id);
+  let pt = mine && I.pts.find((c) => c[0] === mine[0] && c[1] === mine[1]);
+  if (!pt) {
+    const others = [...I.claim.entries()].filter(([id]) => id !== p.id).map(([, c]) => c);
+    const pool = I.pts.filter((c) => !others.some((o) => o[0] === c[0] && o[1] === c[1]));
+    pt = (pool.length ? pool : I.pts).reduce((a, c) => (Math.hypot(c[0] - p.x, c[1] - p.z) < Math.hypot(a[0] - p.x, a[1] - p.z) ? c : a));
+    I.claim.set(p.id, pt);
+  }
+  return { known: false, x: pt[0], z: pt[1] };
+}
 function postSpots(r, nav, bomb, st) {
   const plan = r.botPlan;
   if (plan.postPool && plan.postPoolRound === r.round) return plan.postPool;
@@ -1430,20 +1473,22 @@ function bombObjective(p, b, r, nav, now) {
     // 不管人數多少都回防（沒有經濟系統，保命沒有好處；跑回家掛機看起來也很怪）
     // 只有真的來不及拆（拆彈要 6 秒）才退到集合點（包點外面），不會跑回出生點
     // 拆彈要多久（有拆彈器比較快）＋走過去的時間；真的來不及才退
-    const needMs = (p.dkit ? WPN.ECON.kit.ms : 6000) + Math.hypot(bomb.x - p.x, bomb.z - p.z) / 6 * 1000;
+    const T = bombSpot(r, p, bomb, s, nav, now); // 知道炸彈在哪就去炸彈；不知道就在包點裡找
+    const needMs = (p.dkit ? WPN.ECON.kit.ms : 6000) + Math.hypot(T.x - p.x, T.z - p.z) / 6 * 1000;
     // 決定放棄就不要改來改去（卡在剛好來不及的邊緣會一前一後一直抖）：時間明顯夠才回頭
     const gaveUp = b.giveUpRound === r.round && left < needMs + 1500;
-    if ((left < needMs - 300 || gaveUp) && !p.actKind && Math.hypot(bomb.x - p.x, bomb.z - p.z) > 1.3) { b.giveUpRound = r.round; return { goal: b.rallyPt, look: [s.c[0], s.c[1]] }; }
+    if ((left < needMs - 300 || gaveUp) && !p.actKind && Math.hypot(T.x - p.x, T.z - p.z) > 1.3) { b.giveUpRound = r.round; return { goal: b.rallyPt, look: [s.c[0], s.c[1]] }; }
     const ready = defs.filter((q) => Math.hypot(q.x - b.rallyPt[0], q.z - b.rallyPt[1]) < 8).length;
     // 等過一次、出發了就不要再回頭等（自己走出集合點範圍，人數又變不夠，會一前一後一直抖）
     const wait = b.rallyGoRound !== r.round && left > 22000 && now - (r.botPlan.plantedAt || (r.botPlan.plantedAt = now)) < 8000 && ready < Math.min(2, defs.length);
     if (!wait) b.rallyGoRound = r.round;
     if (wait) return { goal: b.rallyPt, look: [s.c[0], s.c[1]] };
-    const d = Math.hypot(bomb.x - p.x, bomb.z - p.z);
+    const d = Math.hypot(T.x - p.x, T.z - p.z);
+    if (!T.known) return { goal: [T.x, T.z], look: [T.x + (T.x - p.x), T.z + (T.z - p.z)] };
     const lastChance = left < (p.dkit ? WPN.ECON.kit.ms : 6000) + 3000; // 快爆了就不管了，硬拆
     if (d < 1.3 && !lastChance && !p.actKind && now - (b.hurtAt || 0) < 2000) // 自己正在被打才停（隊友在旁邊交火不影響）
       return { goal: [p.x, p.z], look: b.hurtFrom || [s.c[0], s.c[1] + 15], hold: true };
-    return { goal: [bomb.x, bomb.z], look: [s.c[0], s.c[1] + 15], act: d < 1.3 ? 'defuse' : null, pick: true }; // 一定要走到炸彈旁邊
+    return { goal: [T.x, T.z], look: [s.c[0], s.c[1] + 15], act: d < 1.3 ? 'defuse' : null, pick: true }; // 一定要走到炸彈旁邊
   }
   if (attack) {
     if (bomb && bomb.state === 'dropped') {
@@ -1782,7 +1827,8 @@ function nadeBrain(p, b, r, now, api, seeing) {
     } else if (!attack && b.rallyPt && Math.hypot(b.rallyPt[0] - p.x, b.rallyPt[1] - p.z) < 6) {
       // 回防前：對炸彈附近丟煙、閃光
       const slot = want(['smoke', 'flash', 'stun']);
-      if (slot) pick = { slot, target: [bomb.x, bomb.y, bomb.z] };
+      const st = map.sites.find((x) => x.id === bomb.site), known = r.bombIntel?.known && r.bombIntel.at === bomb.plantedAt;
+      if (slot) pick = { slot, target: known || !st ? [bomb.x, bomb.y, bomb.z] : [st.c[0], bomb.y, st.c[1]] }; // 還不知道炸彈確切位置：丟包點中間
       if (pick && p.loadout[slot] !== 'smoke' && !flashOk(r, p, pick.target, now)) pick = null;
     } else if (attack && !defusing && b.postSmoke !== r.round) {
       // 守包：看到防守方從某個入口過來 → 往那個入口丟煙擋住
@@ -1984,8 +2030,8 @@ const PERSONAS = [
   { tag: '狙擊手', fav: ['sniper', 'dmr'], force: ['dmr', 'smg'], pistol: 'deagle' },
   { tag: '衝鋒手', fav: ['shotgun', 'autoshotgun', 'smg'], force: ['shotgun', 'smg'] },
   { tag: '機槍手', fav: ['lmg', 'rifle'], force: ['smg', 'autoshotgun'] },
-  { tag: '游擊手', fav: ['smg', 'carbine'], force: ['smg', 'mpistol'] },
-  { tag: '精準射手', fav: ['dmr', 'burst', 'rifle'], force: ['burst', 'smg'], pistol: 'revolver' },
+  { tag: '游擊手', fav: ['p90', 'smg', 'carbine'], force: ['smg', 'mpistol'] },
+  { tag: '精準射手', fav: ['dmr', 'g3', 'burst'], force: ['burst', 'smg'], pistol: 'revolver' },
 ];
 const NADE_PREFS = [['flash', 'smoke'], ['smoke', 'molotov'], ['flash', 'frag'], ['molotov', 'flash'], ['frag', 'stun'], ['smoke', 'flash'], ['stun', 'smoke']];
 function makePersonality(level) {
@@ -2053,8 +2099,8 @@ function compPlan(p, r) {
 // ---- 聰明買槍：每把買得起的槍打分數，挑最適合「現在」的那把 ----
 // 考慮：槍本身強不強、自己的個性（愛用的槍加分）、地圖（視線長短）、攻守、隊友已經拿了什麼（不要全隊都是狙）、
 // 對面上回合有沒有錢穿甲（穿甲差的衝鋒槍、霰彈槍扣分）；最後加一點隨機，不會每回合都一樣
-const GUN_BASE = { rifle: 10, ak: 10, carbine: 9, burst: 8, aks: 7, dmr: 8.5, sniper: 8, lmg: 7.5, smg: 5.5, mac10: 5.5, shotgun: 5, autoshotgun: 5.5, sawedoff: 4 };
-const GUN_KIND = { sniper: 'scope', dmr: 'scope', lmg: 'lmg', shotgun: 'close', autoshotgun: 'close', sawedoff: 'close', smg: 'smg', mac10: 'smg' };
+const GUN_BASE = { rifle: 10, ak: 10, carbine: 9, burst: 8, aks: 7, g3: 9.5, p90: 7, dmr: 8.5, sniper: 8, lmg: 7.5, smg: 5.5, mac10: 5.5, shotgun: 5, autoshotgun: 5.5, sawedoff: 4 };
+const GUN_KIND = { sniper: 'scope', dmr: 'scope', lmg: 'lmg', shotgun: 'close', autoshotgun: 'close', sawedoff: 'close', smg: 'smg', mac10: 'smg', p90: 'smg' };
 const LONG_MAP = { desert: 1, metro: 0 }; // 1 = 視線很長
 function gunScore2(p, r, w, mode) {
   const P = sideP(p, r), atk = p.team === r.attackTeam, kind = GUN_KIND[w], long = LONG_MAP[r.rules.map] ?? 0.5;
@@ -2063,6 +2109,7 @@ function gunScore2(p, r, w, mode) {
   const fi = P.fav.indexOf(w); if (fi >= 0) s += [5, 2.5, 1.5][fi] ?? 1; // 個性：愛用的槍（最愛的那把通常會贏過其他槍）
   if (kind === 'scope') s += long * 2 - 0.5;
   if (kind === 'close' || kind === 'smg') s += (0.5 - long) * 3;
+  if (w === 'g3') s += (long - 0.5) * 1.5; // G3 遠距離幾乎不掉傷害：視線長的地圖比較吃香
   if (!atk && (kind === 'scope' || kind === 'lmg')) s += 1; // 防守方架點：狙擊、機槍比較好用
   if (atk && kind === 'lmg') s -= 1; // 進攻方要一直移動：機槍太慢
   // 隊友已經拿了什麼

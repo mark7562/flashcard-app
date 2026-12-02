@@ -207,6 +207,19 @@ const SFX = {
     tone(t, 0.08, v * 0.6, 'sine', 170, 55);
     noise(t + 0.01, 0.2, v * 0.2, 'highpass', 1800 * (1 - m * 0.6), 900);
   },
+  // P90：快、細、比 MAC-10 圓一點
+  p90(t, v, m) {
+    const top = 6600 * (1 - m * 0.8);
+    noise(t, 0.045, v * 0.65, 'bandpass', top * 0.5, 1300, 0.9);
+    tone(t, 0.05, v * 0.4, 'sine', 230, 85);
+  },
+  // G3：低沉、厚重的「碰」
+  g3(t, v, m) {
+    const top = 4000 * (1 - m * 0.8);
+    noise(t, 0.12, v * 1.05, 'lowpass', top, 420);
+    tone(t, 0.15, v * 1.0, 'sine', 105, 34);
+    noise(t + 0.02, 0.36, v * 0.28, 'bandpass', 700 * (1 - m * 0.5), 240, 0.8);
+  },
   // MAC-10：很快、很薄的「噠噠噠」
   mac10(t, v, m) {
     const top = 7000 * (1 - m * 0.8);

@@ -455,6 +455,7 @@ function handleAct(p, msg) {
   if (p.team === r.attackTeam && b.state === 'carried' && b.carrier === p.id && siteAt(r, p.x, p.z)) kind = 'plant';
   if (p.team !== r.attackTeam && b.state === 'planted' && Math.hypot(p.x - b.x, p.z - b.z) <= BOMB.defuseR && Math.abs(p.y - b.y) < 1.5) kind = 'defuse';
   if (!kind || p.actKind) return;
+  if (kind === 'defuse' && [...r.players.values()].some((q) => q !== p && q.alive && q.actKind === 'defuse')) return; // 一次只能一個人拆
   if (kind === 'plant' && p.weapon !== 'bomb') { p.weapon = 'bomb'; p.reloadUntil = 0; p.heavyAt = 0; p.adsSince = 0; } // 埋彈要拿著炸彈：自動切過去
   p.actKind = kind;
   p.actAt = now;

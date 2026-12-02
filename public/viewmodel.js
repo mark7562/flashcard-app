@@ -2192,6 +2192,183 @@ function buildAks() {
     anims: akAnims(T, base, bolt.position),
   };
 }
+// ======================================================================
+// P90（犢牛式：握把在中間、彈匣橫躺在槍身上面，半透明看得到子彈）
+// ======================================================================
+const p90Body = new THREE.MeshStandardMaterial({ color: 0x24272b, roughness: 0.7 });
+const p90MagM = new THREE.MeshStandardMaterial({ color: 0x9aa6b0, roughness: 0.15, metalness: 0.1, transparent: true, opacity: 0.5 });
+function buildP90() {
+  const root = new THREE.Group();
+  const gun = new THREE.Group();
+  root.add(gun);
+  // 槍身：圓圓胖胖的一大塊，往後一直延伸到肩膀
+  box(gun, 0.058, 0.07, 0.4, p90Body, 0, -0.005, 0.02);
+  box(gun, 0.05, 0.03, 0.36, p90Body, 0, -0.05, 0.04);
+  box(gun, 0.062, 0.05, 0.1, p90Body, 0, -0.02, 0.19); // 槍托
+  // 前面：拇指孔＋前握（槍身往下凸，中間挖空）
+  box(gun, 0.05, 0.08, 0.035, p90Body, 0, -0.07, -0.13, 0.2);
+  box(gun, 0.052, 0.02, 0.12, p90Body, 0, -0.105, -0.08);
+  box(gun, 0.03, 0.05, 0.05, M.dark, 0, -0.07, -0.08); // 挖空的洞（看起來暗暗的）
+  box(gun, 0.034, 0.09, 0.04, p90Body, 0, -0.085, 0.03, -0.15); // 握把
+  // 槍管、消焰器
+  box(gun, 0.05, 0.05, 0.08, p90Body, 0, 0.0, -0.21);
+  cyl(gun, 0.011, 0.07, M.metal, 0, 0.005, -0.27);
+  cyl(gun, 0.015, 0.03, M.dark, 0, 0.005, -0.31, 10);
+  // 瞄具：上面一個小框（裡面有紅點）
+  box(gun, 0.05, 0.036, 0.035, p90Body, 0, 0.047, -0.17); // 瞄具座（彈匣前端卡在它下面，拿掉彈匣時瞄具才不會浮在空中）
+  for (const x of [-0.027, 0.027]) box(gun, 0.006, 0.034, 0.05, p90Body, x, 0.047, -0.13); // 兩側的導軌，把瞄具和槍身接起來
+  box(gun, 0.04, 0.012, 0.06, M.metal, 0, 0.068, -0.14);
+  box(gun, 0.006, 0.045, 0.03, M.metal, -0.019, 0.093, -0.15);
+  box(gun, 0.006, 0.045, 0.03, M.metal, 0.019, 0.093, -0.15);
+  box(gun, 0.044, 0.007, 0.03, M.metal, 0, 0.118, -0.15);
+  box(gun, 0.032, 0.04, 0.002, M.glass, 0, 0.093, -0.15);
+  box(gun, 0.008, 0.008, 0.002, M.dot, 0, 0.093, -0.166);
+  // 拉柄（左右兩邊前面都有）
+  const bolt = new THREE.Group();
+  bolt.position.set(-0.034, 0.005, -0.14);
+  box(bolt, 0.016, 0.014, 0.02, M.metal2, -0.004);
+  gun.add(bolt);
+  box(gun, 0.016, 0.014, 0.02, M.metal2, 0.034, 0.005, -0.14);
+  // 彈匣：橫躺在上面、半透明，裡面是一排子彈
+  const mag = new THREE.Group();
+  mag.position.set(0, 0.045, 0.03);
+  box(mag, 0.05, 0.026, 0.3, p90MagM, 0, 0, 0);
+  for (let i = 0; i < 9; i++) box(mag, 0.012, 0.01, 0.03, M.brass, i % 2 ? 0.008 : -0.008, 0, -0.12 + i * 0.03, 0, Math.PI / 2);
+  box(mag, 0.054, 0.03, 0.02, p90Body, 0, 0, 0.15); // 彈匣尾端的扣
+  gun.add(mag);
+  const rhand = arm(root, V(0.006, -0.07, 0.05), V(0.06, -0.2, 0.5));
+  rhand.rotation.x = -0.3;
+  const lhandRest = V(-0.004, -0.1, -0.1);
+  const lhand = arm(root, lhandRest, V(-0.38, -0.22, 0.48), [0.055, 0.065, 0.08]);
+  const flash = makeFlash();
+  flash.scale.setScalar(0.85);
+  flash.position.set(0, 0.005, -0.33);
+  gun.add(flash);
+  // 換彈：槍往右翻、左手按彈匣尾端的扣，把整條彈匣往上掀起來拿走，新的從前面卡進去、往下壓
+  const T = { rz: -0.45, ry: 0.2, rx: 0.12, py: 0.04, px: -0.03 };
+  const H = { lx: 0.0 - lhandRest.x - 0.02, ly: mag.position.y + 0.03 - lhandRest.y, lz: mag.position.z - 0.06 - lhandRest.z };
+  // 彈匣：先往上掀起、往後抽，再往左下拿走（離開畫面）；新的從左下回來、從上面壓進去
+  const out = (mx, my, mz) => ({ ...T, ...H, lx: H.lx + mx, ly: H.ly + my, lz: H.lz + mz, mx, my, mz });
+  const base = [
+    [0, {}], [0.22, { ...T }], [0.4, { ...T, ...H }],
+    [0.55, out(0, 0.04, 0.01)],
+    [0.7, out(-0.05, 0.05, 0.03)],
+    [0.9, out(-0.16, -0.22, 0.02)],
+    [1.1, out(-0.14, -0.18, 0.0)],
+    [1.3, out(-0.03, 0.05, 0.02)],
+    [1.42, out(0, 0.03, 0)],
+    [1.5, { ...T, ...H, my: 0, mz: 0 }],
+    [1.56, { ...T, rx: T.rx + 0.08, ...H, ly: H.ly - 0.01 }],
+    [1.65, { ...T, ...H }],
+  ];
+  const B = { lx: bolt.position.x - lhandRest.x - 0.01, ly: bolt.position.y - lhandRest.y, lz: bolt.position.z - lhandRest.z };
+  return {
+    id: 'p90', root, gun, lhand, lhandRest, mag, magRest: mag.position.clone(), bolt, boltRest: bolt.position.clone(),
+    flash, muzzle: V(0, 0.005, -0.33), port: V(0.0, -0.06, 0.02),
+    shell: [0.0042, 0.016], base: { p: V(0.15, -0.17, -0.31), r: [0, 0.03, 0] },
+    sight: V(0, 0.093, -0.15), adsZ: -0.16, kick: { z: 0.02, rx: 0.03, tau: 42 },
+    anims: {
+      draw: { keys: [[0, { py: -0.2, rx: -0.6, rz: 0.35 }], [0.28, {}], [0.36, { ...B, b: 1 }], [0.44, {}]], sounds: [[0.12, 'magIn'], [0.36, 'bolt']] },
+      reload: { keys: [...base, [1.85, {}], [2.0, {}]], sounds: [[0.55, 'magOut'], [1.5, 'magIn']] },
+      reloadEmpty: {
+        keys: [...base,
+          [1.85, { ...T, ...B }], [1.97, { ...T, ...B, lz: B.lz + 0.06, b: 1 }], [2.05, { ...T, ...B, b: 0 }],
+          [2.3, {}], [2.45, {}]],
+        sounds: [[0.55, 'magOut'], [1.5, 'magIn'], [1.97, 'bolt']],
+      },
+      // 檢視：把槍舉高翻過來，從側面看半透明彈匣裡還剩多少子彈，再轉回來
+      inspect: {
+        keys: [[0, {}], [0.35, { rz: 0.85, ry: -0.45, rx: -0.15, px: -0.07, py: 0.07 }],
+          [0.95, { rz: 0.9, ry: -0.5, rx: -0.2, px: -0.07, py: 0.08 }],
+          [1.2, { rz: 0.9, ry: -0.5, rx: -0.2, px: -0.07, py: 0.08, ...H, ly: H.ly + 0.02 }],
+          [1.35, { rz: 0.92, ry: -0.5, rx: -0.18, px: -0.07, py: 0.08, ...H }],
+          [1.7, { rz: -0.35, ry: 0.35, px: -0.05, py: 0.03 }], [2.0, { rz: -0.4, ry: 0.4, px: -0.05, py: 0.04, rx: 0.06 }], [2.3, {}], [2.5, {}]],
+        sounds: [[1.3, 'check']],
+      },
+    },
+  };
+}
+
+// ======================================================================
+// G3（長、直彈匣、細的護木、前面左邊有拉柄管：打光時「把拉柄拉後卡住 → 換彈匣 → 一巴掌拍下去」）
+// ======================================================================
+const g3Green = new THREE.MeshStandardMaterial({ color: 0x3a4236, roughness: 0.75 });
+function buildG3() {
+  const root = new THREE.Group();
+  const gun = new THREE.Group();
+  root.add(gun);
+  box(gun, 0.048, 0.064, 0.32, stamped, 0, 0.02, -0.05); // 沖壓機匣
+  box(gun, 0.042, 0.014, 0.3, M.metal, 0, 0.058, -0.05);
+  for (const z of [-0.12, -0.02, 0.06]) box(gun, 0.05, 0.004, 0.012, M.dark, 0, 0.0, z); // 沖壓的線條
+  // 護木（細細的、有散熱孔）
+  box(gun, 0.058, 0.056, 0.22, g3Green, 0, 0.012, -0.33);
+  for (const z of [-0.27, -0.31, -0.35, -0.39]) for (const x of [-0.03, 0.03]) box(gun, 0.002, 0.014, 0.018, M.dark, x, 0.012, z);
+  // 拉柄管（在槍管上面）＋拉柄（左邊）
+  cyl(gun, 0.011, 0.26, stamped, 0, 0.05, -0.32);
+  cyl(gun, 0.009, 0.2, M.metal, 0, 0.012, -0.52); // 槍管
+  box(gun, 0.03, 0.03, 0.05, M.dark, 0, 0.012, -0.64); // 消焰器
+  // 準星（圓罩）＋鼓形照門
+  box(gun, 0.006, 0.03, 0.018, stamped, -0.012, 0.075, -0.45);
+  box(gun, 0.006, 0.03, 0.018, stamped, 0.012, 0.075, -0.45);
+  box(gun, 0.004, 0.018, 0.004, M.metal2, 0, 0.07, -0.45);
+  box(gun, 0.03, 0.012, 0.026, M.metal, 0, 0.068, 0.07); // 照門座（鼓形照門，從後面看是一個小孔）
+  for (const x of [-0.011, 0.011]) box(gun, 0.006, 0.02, 0.02, M.metal, x, 0.082, 0.07);
+  // 握把、扳機護弓、固定槍托
+  box(gun, 0.032, 0.1, 0.044, M.poly, 0, -0.082, 0.04, -0.3);
+  box(gun, 0.008, 0.006, 0.07, M.metal, 0, -0.04, -0.02);
+  box(gun, 0.05, 0.07, 0.2, M.poly, 0, 0.0, 0.2, 0.05);
+  box(gun, 0.054, 0.09, 0.02, M.dark, 0, -0.01, 0.3);
+  const bolt = new THREE.Group();
+  bolt.position.set(-0.024, 0.05, -0.36);
+  box(bolt, 0.03, 0.012, 0.012, M.metal2, -0.012);
+  gun.add(bolt);
+  // 直彈匣（20 發，稍微往前斜）
+  const mag = new THREE.Group();
+  mag.position.set(0, -0.012, -0.14);
+  box(mag, 0.03, 0.15, 0.06, M.metal, 0, -0.07, 0, 0.1);
+  for (const y of [-0.04, -0.1]) box(mag, 0.032, 0.006, 0.05, M.dark, 0, y, y * 0.1, 0.1);
+  box(mag, 0.034, 0.012, 0.064, M.dark, 0, -0.145, -0.012, 0.1);
+  gun.add(mag);
+  const rhand = arm(root, V(0.006, -0.075, 0.045), V(0.06, -0.2, 0.5));
+  rhand.rotation.x = -0.35;
+  const lhandRest = V(-0.01, -0.03, -0.32);
+  const lhand = arm(root, lhandRest, V(-0.38, -0.21, 0.48), [0.056, 0.058, 0.09]);
+  const flash = makeFlash();
+  flash.scale.setScalar(1.25);
+  flash.position.set(0, 0.012, -0.67);
+  gun.add(flash);
+  const T = { rz: -0.55, ry: 0.28, rx: 0.12, py: 0.06, px: -0.05 };
+  const base = magReload(T, mag.position, lhandRest);
+  const C = { lx: bolt.position.x - lhandRest.x - 0.02, ly: bolt.position.y - lhandRest.y + 0.01, lz: bolt.position.z - lhandRest.z };
+  return {
+    id: 'g3', root, gun, lhand, lhandRest, mag, magRest: mag.position.clone(), bolt, boltRest: bolt.position.clone(),
+    flash, muzzle: V(0, 0.012, -0.67), port: V(0.03, 0.03, -0.04),
+    shell: [0.005, 0.03], base: { p: V(0.16, -0.185, -0.32), r: [0, 0.03, 0] }, sight: V(0, 0.08, 0.07), adsZ: -0.28,
+    kick: { z: 0.034, rx: 0.058, tau: 65 },
+    anims: {
+      draw: { keys: [[0, { py: -0.22, rx: -0.7, rz: 0.25 }], [0.34, {}], [0.42, { ...C }], [0.5, { ...C, b: 1 }], [0.56, { ...C, b: 0 }], [0.66, {}]], sounds: [[0.15, 'magIn'], [0.5, 'bolt']] },
+      reload: { keys: [...base, [1.6, {}], [1.8, {}]], sounds: [[0.4, 'magOut'], [1.12, 'magIn']] },
+      // 打光：先拉後拉柄卡住，換彈匣，最後一巴掌把拉柄拍下去
+      reloadEmpty: {
+        keys: [[0, {}], [0.2, { ...T, ...C }], [0.32, { ...T, ...C, lz: C.lz + 0.06, b: 1 }], [0.4, { ...T, ...C, lz: C.lz + 0.06, b: 1, lx: C.lx - 0.02 }],
+          ...base.slice(2).map(([t, k]) => [t + 0.35, { ...k, b: 1 }]),
+          [1.75, { ...T, ...C, ly: C.ly + 0.06, lz: C.lz + 0.06, b: 1 }],
+          [1.84, { ...T, ...C, lz: C.lz + 0.06, b: 0 }],
+          [2.1, {}], [2.3, {}]],
+        sounds: [[0.32, 'bolt'], [0.75, 'magOut'], [1.47, 'magIn'], [1.84, 'bolt']],
+      },
+      // 檢視：槍往左翻看拉柄那面，左手把拉柄拉一下看彈膛，再翻到右邊看彈匣
+      inspect: {
+        keys: [[0, {}], [0.35, { rz: -0.9, ry: 0.35, px: -0.07, py: 0.05 }], [0.8, { rz: -0.95, ry: 0.4, px: -0.07, py: 0.06, rx: 0.1 }],
+          [1.0, { rz: -0.95, ry: 0.4, px: -0.07, py: 0.06, ...C }],
+          [1.15, { rz: -0.95, ry: 0.4, px: -0.07, py: 0.06, ...C, lz: C.lz + 0.05, b: 0.8 }],
+          [1.35, { rz: -0.95, ry: 0.4, px: -0.07, py: 0.06, ...C, b: 0 }],
+          [1.75, { rz: 0.5, ry: -0.35, px: -0.06, py: 0.03 }], [2.05, { rz: 0.55, ry: -0.4, px: -0.06, py: 0.04, rx: 0.06 }], [2.35, {}], [2.55, {}]],
+        sounds: [[1.15, 'bolt'], [1.35, 'check']],
+      },
+    },
+  };
+}
 function buildMac10() {
   const root = new THREE.Group();
   const gun = new THREE.Group();
@@ -2347,7 +2524,7 @@ export function createViewModels(camera, playSound) {
     pistol: buildPistol(), deagle: buildDeagle(), knife: buildKnife(),
     lmg: buildLmg(), burst: buildBurst(), carbine: buildCarbine(), autoshotgun: buildAutoShotgun(),
     mpistol: buildMpistol(), revolver: buildRevolver(),
-    ak: buildAk(), aks: buildAks(), mac10: buildMac10(), sawedoff: buildSawedoff(), tt33: buildTt33(),
+    ak: buildAk(), aks: buildAks(), p90: buildP90(), g3: buildG3(), mac10: buildMac10(), sawedoff: buildSawedoff(), tt33: buildTt33(),
     butterfly: buildButterfly(), karambit: buildKarambit(), bat: buildBat(), axe: buildAxe(), hammer: buildHammer(), baton: buildBaton(), katana: buildKatana(), tknife: buildTknife(),
     claw: buildClaw(), herosword: buildHeroSword(),
   };

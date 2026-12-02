@@ -130,6 +130,23 @@
       ads: { zoom: 1.3, ms: 170, spread: 0.3, speed: 0.85 },
       desc: '6 發；最準、後座小、比沙鷹便宜；30 公尺內爆頭一發；射速慢、換彈慢',
     },
+    // ---------- 第四批：兩邊都能買 ----------
+    p90: {
+      id: 'p90', slot: 'primary', name: 'P90', short: 'P90', icon: '🔫',
+      mag: 50, fireMs: 68, reloadMs: 2600, reloadEmptyMs: 3000, body: 20, head: 50, speed: 1.05,
+      spread: [0.01, 0.035, 0.075], recoil: 0.14, kick: 0.006, falloff: [12, 30, 0.6],
+      rc: { up: 0.009, climb: 8, side: 0.01, sway: 4, dir: 1 }, pen: 0.55,
+      ads: { zoom: 1.25, ms: 150, spread: 0.55, speed: 0.85 },
+      desc: '50 發、射速快、邊跑邊打也很穩；打不動有甲的人，遠距離很弱，換彈慢',
+    },
+    g3: {
+      id: 'g3', slot: 'primary', name: 'G3', short: 'G3', icon: '🔫',
+      mag: 20, fireMs: 160, reloadMs: 2300, reloadEmptyMs: 2800, body: 36, head: 115, speed: 0.94,
+      spread: [0.005, 0.065, 0.12], recoil: 0.34, kick: 0.016, falloff: [30, 70, 0.85],
+      rc: { up: 0.022, climb: 7, side: 0.012, sway: 5, dir: -1 }, pen: 0.85,
+      ads: { zoom: 1.5, ms: 230, spread: 0.35, speed: 0.7 },
+      desc: '射速慢、很痛：身體三發、任何距離爆頭一發，遠距離也不太掉；只有 20 發，後座大，適合點射',
+    },
     // ---------- 第三批：進攻方專用（爆破模式／爆破競賽只有進攻方能買；防守方的對應槍見 PAIR） ----------
     ak: {
       id: 'ak', slot: 'primary', name: 'AK-47', short: 'AK-47', icon: '🔫', side: 'atk',
@@ -247,7 +264,7 @@
   };
   // 每個欄位可以選的武器
   const CHOICES = {
-    primary: ['rifle', 'carbine', 'burst', 'ak', 'aks', 'smg', 'mac10', 'shotgun', 'sawedoff', 'autoshotgun', 'lmg', 'sniper', 'dmr'],
+    primary: ['rifle', 'carbine', 'burst', 'ak', 'aks', 'g3', 'smg', 'mac10', 'p90', 'shotgun', 'sawedoff', 'autoshotgun', 'lmg', 'sniper', 'dmr'],
     secondary: ['pistol', 'tt33', 'mpistol', 'deagle', 'revolver'],
     melee: ['knife', 'butterfly', 'karambit', 'bat', 'axe', 'hammer', 'baton', 'katana', 'tknife'],
     throw1: ['frag', 'flash', 'smoke', 'molotov', 'stun'], throw2: ['frag', 'flash', 'smoke', 'molotov', 'stun'],
@@ -287,11 +304,11 @@
     buyMs: 15000, // 開打後還能買幾秒（要待在出生區）
     price: {
       pistol: 0, tt33: 0, mpistol: 500, revolver: 500, deagle: 700,
-      sawedoff: 1000, mac10: 1050, shotgun: 1100, smg: 1200, aks: 1800, autoshotgun: 1500, burst: 2000, ak: 2700, carbine: 2900, rifle: 3000, dmr: 3800, sniper: 4700, lmg: 4500,
+      sawedoff: 1000, mac10: 1050, shotgun: 1100, smg: 1200, aks: 1800, autoshotgun: 1500, burst: 2000, p90: 2350, ak: 2700, carbine: 2900, rifle: 3000, g3: 3300, dmr: 3800, sniper: 4700, lmg: 4500,
       flash: 200, smoke: 300, frag: 300, stun: 300, molotov: 500,
       light: 600, heavy: 1100, regen: 1300, kit: 400,
     },
-    reward: { shotgun: 900, sawedoff: 900, smg: 600, mac10: 600, autoshotgun: 600, sniper: 100, melee: 1500, def: 300 },
+    reward: { shotgun: 900, sawedoff: 900, smg: 600, mac10: 600, p90: 300, autoshotgun: 600, sniper: 100, melee: 1500, def: 300 },
     // 護甲：只保護身體（頭不保護）。每次身體受到的傷害有一半轉給護甲、扣掉一樣多的護甲值，護甲扣完就全部打在血上
     absorb: 0.5,
     armor: {
@@ -312,7 +329,7 @@
   }
   // 商店分頁
   const SHOP = {
-    primary: ['mac10', 'smg', 'sawedoff', 'shotgun', 'autoshotgun', 'aks', 'burst', 'ak', 'carbine', 'rifle', 'dmr', 'sniper', 'lmg'],
+    primary: ['mac10', 'smg', 'sawedoff', 'shotgun', 'autoshotgun', 'aks', 'burst', 'p90', 'ak', 'carbine', 'rifle', 'g3', 'dmr', 'sniper', 'lmg'],
     secondary: ['tt33', 'pistol', 'mpistol', 'revolver', 'deagle'],
     throw: ['flash', 'smoke', 'frag', 'stun', 'molotov'],
     gear: ['light', 'heavy', 'regen', 'kit'],

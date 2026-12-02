@@ -18,6 +18,8 @@ const G = {
   aks: { crack: 1.0, crackF: 3400, punch: 0.8, punchF: 200, punchEnd: 65, punchLen: 0.1, drive: 3.6, body: 0.95, bodyLo: 500, bodyHi: 3300, bodyLen: 0.09, mech: 0.12, mechF: 1600, mechAt: 0.025, tail: 0.3, tailF: 1200, tailLen: 0.65 },
   mac10: { crack: 0.65, crackF: 4200, punch: 0.5, punchF: 280, punchEnd: 100, punchLen: 0.05, drive: 2.2, body: 0.65, bodyLo: 800, bodyHi: 4000, bodyLen: 0.05, mech: 0.17, mechF: 2300, mechAt: 0.015, tail: 0.15, tailF: 1400, tailLen: 0.35 },
   sawedoff: { crack: 1.3, crackF: 1700, punch: 1.45, punchF: 120, punchEnd: 35, punchLen: 0.22, drive: 5, body: 1.3, bodyLo: 160, bodyHi: 1500, bodyLen: 0.22, mech: 0, mechF: 0, mechAt: 0, tail: 0.5, tailF: 650, tailLen: 1.2 },
+  p90: { crack: 0.6, crackF: 4600, punch: 0.5, punchF: 300, punchEnd: 110, punchLen: 0.05, drive: 2.0, body: 0.6, bodyLo: 900, bodyHi: 4300, bodyLen: 0.05, mech: 0.12, mechF: 2600, mechAt: 0.015, tail: 0.14, tailF: 1500, tailLen: 0.35 },
+  g3: { crack: 1.05, crackF: 2300, punch: 1.1, punchF: 150, punchEnd: 45, punchLen: 0.16, drive: 4.0, body: 1.0, bodyLo: 220, bodyHi: 1900, bodyLen: 0.14, mech: 0.16, mechF: 1300, mechAt: 0.04, tail: 0.4, tailF: 800, tailLen: 0.95 },
   tt33: { crack: 0.95, crackF: 4200, punch: 0.6, punchF: 280, punchEnd: 100, punchLen: 0.065, drive: 2.8, body: 0.75, bodyLo: 700, bodyHi: 4000, bodyLen: 0.065, mech: 0.12, mechF: 2200, mechAt: 0.02, tail: 0.24, tailF: 1400, tailLen: 0.55 },
 };
 export const GUN_IDS = Object.keys(G);
