@@ -1479,7 +1479,16 @@ function bombObjective(p, b, r, nav, now) {
       if (b.atkRole === 'faker') return { goal: b.fakePt, look: site(plan.fake).c, noise: true };
       return { goal: b.stagePt, look: site(plan.fake).c };
     }
-    if (!plan.go) return { goal: b.stagePt, look: target.c }; // 集合，等到齊一起衝
+    if (!plan.go) {
+      // 集合，等到齊一起衝（先到的人跟隊友講一聲，真人才知道大家在等，不是在發呆）
+      if (plan.stageSaid !== plan.phase && Math.hypot(p.x - b.stagePt[0], p.z - b.stagePt[1]) < 7) {
+        plan.stageSaid = plan.phase;
+        const at = plan.phase === 'stage' && plan.type === 'fake' ? plan.fake : plan.site;
+        radio(r, p, 'stage', `先在 ${at} 點外面集合，等大家到齊一起衝！`, now);
+      }
+      return { goal: b.stagePt, look: target.c };
+    }
+    if (!plan.goSaid) { plan.goSaid = true; radio(r, p, 'exec', `人到齊了，衝 ${plan.site}！`, now); }
     if (carrier) {
       const inSite = inRect(target, p.x, p.z) || map.sites.some((s) => inRect(s, p.x, p.z));
       const canPlant = inSite && Math.hypot(b.sitePt[0] - p.x, b.sitePt[1] - p.z) < 6;

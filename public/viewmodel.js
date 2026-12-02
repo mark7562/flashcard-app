@@ -2483,6 +2483,7 @@ export function createViewModels(camera, playSound) {
       play('inspect', now);
       return true;
     },
+    stopInspect() { if (action && action.name === 'inspect') action = null; },
     get busy() { return !!action && action.name !== 'inspect'; },
     muzzleWorld(out) {
       if (!cur?.muzzle) return out.set(0, 0, 0);

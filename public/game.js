@@ -535,7 +535,7 @@ function meleeSound(range, delay) {
 }
 function doInspect() {
   const now = performance.now();
-  if (!me.alive || me.reloadEnd || me.heavyAt || now < me.drawEnd || frozen(now) && room?.phase === 'loading') return;
+  if (!me.alive || me.reloadEnd || me.heavyAt || me.adsOn || now < me.drawEnd || frozen(now) && room?.phase === 'loading') return;
   views.inspect(now);
 }
 function startReload() {
@@ -598,6 +598,7 @@ function updateAds(dt, now) {
   const w = curW();
   const was = me.adsOn;
   me.adsOn = adsWanted() && adsAllowed(now);
+  if (me.adsOn && !was) views.stopInspect(); // 開鏡：停止檢視槍枝（不然視角會很怪）
   if (me.adsOn && !was && w.ads?.scope) sfx('scopeIn', 0.5);
   const rate = w.ads ? 1000 / w.ads.ms : 10;
   me.adsK = me.adsOn ? Math.min(1, me.adsK + rate * dt) : Math.max(0, me.adsK - rate * 1.4 * dt);
@@ -683,7 +684,7 @@ function updateBombHud(now) {
     if (id === me.id || id === specActive) continue;
     const r = remotes.get(id);
     if (!r) continue;
-    const d = Math.hypot(r.group.position.x - me.x, r.group.position.z - me.z);
+    const d = Math.hypot(r.group.position.x - camera.position.x, r.group.position.z - camera.position.z);
     if (d < 20 && Math.random() < 0.04) sfx(x.kind === 'plant' ? 'keypad' : 'defuse', 0.3 / (1 + d * 0.15));
   }
   // 炸彈標記：進攻方看得到炸彈在誰身上／掉在哪；埋下後所有人都看得到
@@ -2112,7 +2113,7 @@ function handle(m) {
         addTracer(o, pe);
         addSpark(pe);
       }
-      const dist = Math.hypot(o.x - me.x, o.z - me.z);
+      const dist = Math.hypot(o.x - camera.position.x, o.z - camera.position.z);
       const sw = WEAPONS[m.w] && !WEAPONS[m.w].melee ? m.w : 'rifle';
       const quiet = !!WEAPONS[sw]?.quiet;
       const loud = quiet ? 0.3 : sw === 'sniper' || sw === 'shotgun' || sw === 'lmg' ? 0.05 : 0.07; // 狙擊槍、霰彈槍傳得比較遠；消音槍很快就聽不到
@@ -2133,7 +2134,7 @@ function handle(m) {
       r.reloadMs = m.ms;
       const rw = WEAPONS[r.wid || 'rifle'];
       if (m.id === specActive) views.reload(r.reloadStart, m.ms, !!m.empty, m.n);
-      const p = r.group.position, d = Math.hypot(p.x - me.x, p.z - me.z);
+      const p = r.group.position, d = Math.hypot(p.x - camera.position.x, p.z - camera.position.z);
       if (d < 30 && m.id !== specActive) {
         const v = 0.35 / (1 + d * 0.15);
         if (rw.shells) {
@@ -2152,7 +2153,7 @@ function handle(m) {
         r.swingAt = performance.now();
         r.swingV = m.v ?? 0;
         if (m.id === specActive) { const v = r.swingV; if (v === 4) views.windup(r.swingAt); else if (v === 3) views.strike(r.swingAt); else views.swing(r.swingAt, v); }
-        const p = r.group.position, d = Math.hypot(p.x - me.x, p.z - me.z);
+        const p = r.group.position, d = Math.hypot(p.x - camera.position.x, p.z - camera.position.z);
         if (d < 25) sfx(m.v === 3 ? 'heavy' : m.v === 4 ? 'windup' : 'swish' + (m.v ?? 0), 0.4 / (1 + d * 0.25));
       }
       break;
