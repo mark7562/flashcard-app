@@ -25,6 +25,7 @@ const DEFAULTS = {
   fov: 75, // 視野
   sfx: 80, // 音效音量 0~100
   music: 50, // 音樂音量 0~100
+  hitSfx: 100, // 擊殺／打中音效音量 0~100（0 = 關掉）
   musicOn: true,
   quality: IS_TOUCH ? 'low' : 'high',
   btnSize: {}, // 每顆手機按鈕自己的大小倍率 { 按鈕 id: 倍率 }（再乘上 btnScale）

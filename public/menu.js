@@ -116,6 +116,7 @@ const SLIDERS = [
   ['setFov', 'fov', (v) => v + '°'],
   ['setSfx', 'sfx', (v) => v + '%'],
   ['setMusic', 'music', (v) => v + '%'],
+  ['setHitSfx', 'hitSfx', (v) => (v ? v + '%' : '關')],
   ['setVert', 'vert', (v) => v.toFixed(2) + 'x'],
   ['setBtnScale', 'btnScale', (v) => Math.round(v * 100) + '%'],
   ['setAdsSens', 'adsSens', (v) => v.toFixed(2) + 'x'],

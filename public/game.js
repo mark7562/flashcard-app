@@ -3,7 +3,7 @@ import * as THREE from 'three';
 import { makeFigure, makeDropModel } from './figure.js';
 import { settings, onSettingsChange, setSetting, profile, IS_TOUCH, loadouts, saveLoadouts, activeKit, drawCrosshair } from './settings.js';
 import { renderKitCards, initLoadout } from './loadout.js';
-import { initAudio, setVolumes, sfx, beep, uiStart, uiClick } from './audio.js';
+import { initAudio, setVolumes, sfx, beep, uiStart, uiClick, playKill, playHit, setHitVolume } from './audio.js';
 import { createViewModels } from './viewmodel.js';
 import { initMenu, showTitle, hideTitle, setStatus, openSettings, updatePreview, go, currentScreen } from './menu.js';
 import { initLobby, renderRooms, renderRoom, lobbyError, rulesText } from './lobby.js';
@@ -807,6 +807,11 @@ function showKillFx(m, own = true) {
     if (m.head) me.rh = (me.rh || 0) + 1;
   }
   if (!(isRounds() && !isZ())) {
+    // 不分回合的模式：4 秒內連殺算連殺
+    const now = performance.now();
+    me.chainK = now - (me.chainAt || 0) < 4000 ? (me.chainK || 0) + 1 : 1;
+    me.chainAt = now;
+    playKill(me.chainK, m.head);
     const el = $('killsmall');
     el.textContent = `${m.head ? '💀 爆頭擊殺' : '擊殺'} ${nameOf(m.victim)}`;
     el.classList.remove('assist');
@@ -838,11 +843,8 @@ function showKillFx(m, own = true) {
   void el.offsetWidth; // 重新播放動畫
   el.classList.add('pop');
   if (ace) el.classList.add('ace');
-  // 音效：連殺越多，音越高、越華麗
-  const lv = ace ? 5 : Math.min(rk, 4);
-  const base = [0, 660, 740, 830, 990, 1175][lv];
-  for (let i = 0; i < Math.min(lv, 4) + 1; i++) beep(base * (1 + i * 0.25), 0.1, 0.09, 'triangle', i * 0.06);
-  if (m.head) beep(1800, 0.06, 0.08, 'square', 0.02);
+  // 音效：每多殺一個音升一階，第五殺／ACE「等、等、燈～」
+  playKill(ace || rk >= 5 ? 5 : rk, m.head);
   clearTimeout(killFxTimer);
   killFxTimer = setTimeout(() => el.classList.add('hidden'), 1650);
 }
@@ -2163,8 +2165,7 @@ function handle(m) {
         // 重擊砍中／打中：畫面頓一下（越重的武器頓越久）
         if (me.lastHeavy && HIT_STOP[mw]) { views.hitStop(performance.now(), HIT_STOP[mw]); shake = Math.max(shake, HIT_STOP[mw] / 250); }
       }
-      beep(m.head ? 1400 : 900, 0.05, 0.1);
-      if (m.kill) beep(1600, 0.12, 0.12, 'triangle', 0.06);
+      if (!m.kill) playHit(m.head); // 打死的聲音在擊殺訊息那邊播
       break;
     case 'damaged':
       me.hp = m.hp;
@@ -2632,6 +2633,7 @@ let lastQuality = null;
 let lastAutoPick = null;
 onSettingsChange((s) => {
   setVolumes(s.sfx, s.music);
+  setHitVolume(s.hitSfx ?? 100);
   if (playing && s.autoPick !== lastAutoPick) send({ t: 'autopick', on: s.autoPick !== false });
   lastAutoPick = s.autoPick;
   applyLayout();

@@ -1,4 +1,5 @@
 // 音效與背景音樂：全部用 Web Audio 即時合成，不需要音檔
+import { render as renderHitSnd } from './hitsnd.js';
 let ctx = null, sfxBus = null, musicBus = null, noiseBuf = null;
 let out = null; // 有方向的音效：暫時接到左右聲道的 panner，再接到 sfxBus
 let sfxVol = 0.8, musicVol = 0.5, musicWanted = false;
@@ -16,6 +17,7 @@ export function initAudio() {
     for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
     applyVolumes();
     if (musicWanted) startMusic();
+    setTimeout(buildHitSnd, 60); // 擊殺／打中音效：開好音效後再合成（要 0.2 秒左右，不卡住點擊）
   } catch { ctx = null; }
 }
 
@@ -29,6 +31,33 @@ export function setVolumes(sfx, music) {
   musicVol = music / 100;
   applyVolumes();
 }
+
+// ---------- 擊殺／打中音效 ----------
+let hitSnd = null, hitVol = 1;
+function buildHitSnd() {
+  if (!ctx || hitSnd) return;
+  const toBuf = (d) => { const b = ctx.createBuffer(1, d.length, ctx.sampleRate); b.getChannelData(0).set(d); return b; };
+  try {
+    const r = renderHitSnd(ctx.sampleRate);
+    hitSnd = { kills: r.kills.map(toBuf), headK: toBuf(r.headK), body: toBuf(r.body), headHit: toBuf(r.headHit) };
+  } catch { hitSnd = null; }
+}
+function playBuf(b, vol) {
+  if (!ctx || !b || vol < 0.01) return;
+  const s = ctx.createBufferSource(), g = ctx.createGain();
+  s.buffer = b; g.gain.value = vol;
+  s.connect(g).connect(sfxBus);
+  s.start();
+}
+export function setHitVolume(v) { hitVol = v / 100; }
+// 擊殺：n = 這回合第幾殺（1～4），5 = 第五殺／ACE（等、等、燈～）
+export function playKill(n, head) {
+  if (!hitSnd) return;
+  playBuf(hitSnd.kills[Math.max(1, Math.min(5, n)) - 1], hitVol);
+  if (head) playBuf(hitSnd.headK, hitVol);
+}
+// 打中沒死：身體＝悶的「噗」，頭＝清脆的「叮」
+export function playHit(head) { if (hitSnd) playBuf(head ? hitSnd.headHit : hitSnd.body, hitVol); }
 
 // ---------- 音效 ----------
 export function playShot(volume = 0.5) {
