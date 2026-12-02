@@ -732,7 +732,7 @@ function buildDeagle() {
   return {
     id: 'deagle', root, gun, lhand, lhandRest, mag, magRest: mag.position.clone(), slide, slideRest: slide.position.clone(), slideTravel: 0.05,
     flash, muzzle: V(0, 0.03, -0.2), port: V(0.024, 0.038, -0.07), shell: [0.0055, 0.022],
-    base: { p: V(0.12, -0.15, -0.34), r: [0, 0.02, 0] }, sight: V(0, 0.067, 0), adsZ: -0.2,
+    base: { p: V(0.12, -0.15, -0.34), r: [0, 0.02, 0] }, sight: V(0, 0.067, 0), adsZ: -0.34, // 槍身大：開鏡時離遠一點，不然把畫面中間整個擋住
     kick: { z: 0.05, rx: 0.42, tau: 110 },
     anims: {
       draw: { keys: [[0, { py: -0.2, rx: -0.8, rz: -0.6 }], [0.32, {}]], sounds: [[0.14, 'slide']] },
@@ -1265,7 +1265,7 @@ function buildRevolver() {
     id: 'revolver', root, gun, lhand, lhandRest, rhand, rhandRest, chambers, crane, cyl6,
     spin: { pivot: V(0, 0, -0.1), axis: V(0, 1, 0) }, noShellOnFire: true,
     flash, muzzle: V(0, 0.034, -0.31), port: V(0, 0.03, -0.06), shell: [0.0055, 0.022],
-    base: { p: V(0.12, -0.15, -0.34), r: [0, 0.02, 0] }, sight: V(0, 0.062, 0.02), adsZ: -0.2,
+    base: { p: V(0.12, -0.15, -0.34), r: [0, 0.02, 0] }, sight: V(0, 0.062, 0.02), adsZ: -0.3,
     kick: { z: 0.06, rx: 0.5, tau: 120 },
     anims: {
       draw: { keys: [[0, { py: -0.2, rx: -0.8, rz: -0.6 }], [0.25, { gx: -Math.PI }], [0.4, { gx: -Math.PI * 2 }]], sounds: [[0.2, 'flip'], [0.38, 'click']] },
