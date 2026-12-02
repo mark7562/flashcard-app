@@ -16,6 +16,9 @@ const { WEAPONS } = WPN;
 // error 會隨距離變大（每 rangeFalloff 公尺多一倍誤差）
 // knife：敵人貼很近時拔刀的機率  pistol：主武器打完會不會切手槍（不然就原地換彈）
 // spot：巡邏時去搶戰術位置（高台、掩體）的機率  guardMs：守點多久  jumpy：閃躲時順便跳的機率
+// 每種槍的舒適距離（公尺）：超出這個距離（再多 25%）就不跟人站著對槍——先找掩體、或繞近再打
+// 衝鋒槍、霰彈槍 20、手槍 25、沙鷹／左輪 35，步槍、狙擊槍、輕機槍不限
+const COMFORT = { smg: 20, mac10: 20, mpistol: 20, shotgun: 20, autoshotgun: 20, sawedoff: 20, pistol: 25, tt33: 25, deagle: 35, revolver: 35 };
 const MEMORY_MS = 800; // 敵人躲起來多久之內還算「在交戰」
 
 const LEVELS = {
@@ -825,6 +828,29 @@ function think(p, r, now, dt, api) {
     }
     if (b.peek && (now > b.peekUntil || Math.hypot(b.peek[0] - p.x, b.peek[1] - p.z) < 0.6)) { b.peek = null; b.hitAt = now; }
     const aligned = Math.abs(angleDiff(lookYaw, p.yaw)) < 0.12 && Math.abs(lookPitch - p.pitch) < 0.12;
+    // ---- 距離意識：拿近距離的槍、敵人太遠 → 不站著對槍 ----
+    // 第一次：找掩體躲起來；8 秒內又遇到：繞近再打（被打了就還手）
+    // 新手不會想；生化模式、正在埋拆彈、時間快不夠、沒地方躲就照打
+    let holdFire = false;
+    const comf = COMFORT[W.id];
+    const mustFight = r.z || p.actKind || b.level === 'easy' || r.phaseUntil - now < 15000 || (r.bomb?.state === 'planted' && (r.bomb.explodeAt || 0) - now < 12000);
+    if (comf && vis && !W.melee && !mustFight && dist > comf * 1.25) {
+      const hurtNow = now - (b.hurtAt || 0) < 1500;
+      // 爆破模式守點的防守方：不離開位置，等對方走近再打（被打了才還手）
+      const holder = WPN.isBombMode(r.mode) && p.team !== r.attackTeam && r.bomb?.state !== 'planted';
+      if (holder) { if (!hurtNow) holdFire = true; }
+      else if (now - (b.avoidAt || 0) > 8000) {
+        const cover = findCover(p, r.players.get(tgt.id) || tgt, nav);
+        if (cover) {
+          b.avoidAt = now; b.state = 'retreat'; b.holdUntil = 0;
+          setGoal(p, b, nav, cover[0], cover[1]);
+        }
+      } else if (!hurtNow) {
+        holdFire = true; // 繞近：先不開槍暴露位置
+        if (!b.path || now >= (b.repathAt || 0)) { setGoal(p, b, nav, tgt.x, tgt.z); b.repathAt = now + 700; }
+        b.closing = true;
+      }
+    } else b.closing = false;
     // 急停：每一串開槍前決定這串要不要先停下來（新手常忘記、老手每次都停）；要開槍時先把移動停掉
     if ((b.sprayN || 0) === 0 && b.bsKey !== b.nextShotAt) { b.bsKey = b.nextShotAt; b.burstStop = !W.melee && Math.random() < (c.stopShot ?? 0.8); }
     if (b.burstStop && vis && now >= b.reactAt && aligned && now >= b.nextShotAt && ammo > 0 && !p.reloadUntil && !b.peek) b.haltUntil = Math.max(b.haltUntil || 0, now + 150);
@@ -844,7 +870,7 @@ function think(p, r, now, dt, api) {
       }
     } else if (W.pellets && dist > 16) {
       // 霰彈槍太遠打不到：往前壓
-    } else if (vis && now >= b.reactAt && aligned && now >= b.nextShotAt && ammo > 0 && !p.reloadUntil && !p.actKind
+    } else if (vis && !holdFire && b.state === 'engage' && now >= b.reactAt && aligned && now >= b.nextShotAt && ammo > 0 && !p.reloadUntil && !p.actKind
       && !(b.burstStop && (b.moveK || 0) > 0.25 && !b.peek && b.ground)) {
       // 急停的人還在跑：這一格先不開槍，等停下來（下一格）再開
       // 瞄準失誤：距離越遠越不準；連射越久越散（槍本身的散布另外算，跟玩家同一套）
@@ -900,7 +926,7 @@ function think(p, r, now, dt, api) {
       if (b.strafeDir && Math.random() < c.jumpy) wantJump = true; // 偶爾邊閃邊跳
     }
     // 霰彈槍：用尋路繞過障礙物貼近（拿手槍靠近的時候也一樣）
-    b.pushing = (shotgunner && dist > 6 && !W.melee) || !!b.peek;
+    b.pushing = (shotgunner && dist > 6 && !W.melee) || !!b.peek || !!b.closing;
     if (b.pushing) {
       if (!b.peek && (!b.path || now >= b.repathAt)) { setGoal(p, b, nav, tgt.x, tgt.z); b.repathAt = now + 700; }
       const f = followPath(p, b);
@@ -917,7 +943,13 @@ function think(p, r, now, dt, api) {
     if (c.flank && dist > 22 && !scopeGun && !b.pushing && !r.z) { mx += dx / dist * 0.7; mz += dz / dist * 0.7; } // 老手太遠會往前壓
     // 生化模式：殭屍靠太近就邊打邊退（不會衝上去）
     if (r.z && !W.melee && dist < 7) { mx -= dx / dist * 1.2; mz -= dz / dist * 1.2; b.strafeDir = 0; b.pushing = false; }
-    if (!b.pushing) b.path = null;
+    // 拿步槍、狙擊槍：拿衝鋒槍／霰彈槍的人貼過來（10 公尺內）就邊打邊往後退，拉開距離（後面是牆或高台邊緣就不退）
+    const tq = r.players.get(tgt.id);
+    if (!comf && !W.melee && !r.z && b.level !== 'easy' && tq && (COMFORT[tq.loadout?.[tq.weapon]] || 99) <= 20 && dist < 10 && !b.pushing) {
+      const bx = -dx / dist, bz = -dz / dist, k = nav.cellOf(p.x + bx * 0.9, p.z + bz * 0.9);
+      if (nav.ok[k] && Math.abs(nav.h[k] - p.y) <= STEP) { mx += bx * 0.8; mz += bz * 0.8; }
+    }
+    if (!b.pushing && b.state === 'engage') b.path = null; // 剛決定去躲（retreat）就保留去掩體的路
   } else {
     // ---- 移動：巡邏 / 查看 / 搜尋 / 撤退 / 守點 ----
     if (b.state === 'retreat') {
