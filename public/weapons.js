@@ -28,10 +28,10 @@
     smg: {
       id: 'smg', slot: 'primary', name: 'MK9', short: 'MK9', side: 'def', icon: '🔫',
       mag: 32, fireMs: 62, reloadMs: 1600, reloadEmptyMs: 2000, body: 21, head: 52, speed: 1.08,
-      spread: [0.01, 0.03, 0.07], recoil: 0.12, kick: 0.0042, falloff: [10, 26, 0.6],
+      spread: [0.01, 0.03, 0.07], recoil: 0.12, kick: 0.0042, falloff: [8, 22, 0.45],
       rc: { up: 0.008, climb: 10, side: 0.01, sway: 4, dir: -1 }, pen: 0.5,
       ads: { zoom: 1.25, ms: 130, spread: 0.5, speed: 0.85 },
-      desc: '射速最快、跑得快，近中距離很兇；遠距離傷害會掉',
+      desc: '射速最快、跑得快，近距離很兇；20 公尺外傷害掉很多',
     },
     shotgun: {
       id: 'shotgun', slot: 'primary', name: 'M87 泵動霰彈', short: 'M87', side: 'def', icon: '🔫',
@@ -85,18 +85,18 @@
     lmg: {
       id: 'lmg', slot: 'primary', name: 'M249', short: 'M249', icon: '🔫',
       mag: 50, fireMs: 82, reloadMs: 4300, reloadEmptyMs: 4900, body: 19, head: 50, speed: 0.82,
-      spread: [0.014, 0.075, 0.13], recoil: 0.12, kick: 0.0055, falloff: [20, 50, 0.75], settle: { per: 0.05, min: 0.5 },
+      spread: [0.012, 0.075, 0.13], recoil: 0.12, kick: 0.0055, falloff: [20, 50, 0.75], settle: { per: 0.05, min: 0.5 },
       rc: { up: 0.009, climb: 12, side: 0.011, sway: 8, dir: 1, tail: 0.12 }, pen: 0.75,
       ads: { zoom: 1.35, ms: 330, spread: 0.5, speed: 0.6 },
       desc: '50 發彈匣；單發傷害低但能一直壓制；站著連射會稍微變準，邊走邊打很散；換彈超久、走路很慢',
     },
     burst: {
       id: 'burst', slot: 'primary', name: 'FAMAS', short: 'FAMAS', side: 'def', icon: '🔫',
-      mag: 30, fireMs: 260, reloadMs: 2000, reloadEmptyMs: 2400, body: 30, head: 75, speed: 1,
-      spread: [0.0022, 0.045, 0.09], recoil: 0.2, kick: 0.008, falloff: [35, 70, 0.9], burst: { n: 3, gapMs: 62 },
+      mag: 30, fireMs: 380, reloadMs: 2000, reloadEmptyMs: 2400, body: 30, head: 75, speed: 1,
+      spread: [0.0022, 0.045, 0.09], recoil: 0.2, kick: 0.008, falloff: [22, 55, 0.8], burst: { n: 3, gapMs: 62 },
       rc: { up: 0.011, climb: 9, side: 0.006, sway: 6, dir: -1 }, pen: 0.65,
       ads: { zoom: 1.6, ms: 220, spread: 0.3, speed: 0.72 },
-      desc: '按一下打三發；中距離很準，兩串（四發）擊倒；貼臉輸給衝鋒槍',
+      desc: '按一下打三發，一串之間會自動回正；中遠距離穩定，兩串（四發）擊倒；近距離輸給步槍和衝鋒槍',
     },
     carbine: {
       id: 'carbine', slot: 'primary', name: 'M4A1-S', short: 'M4A1-S', side: 'def', icon: '🔫', quiet: true,
@@ -286,7 +286,7 @@
     buyMs: 15000, // 開打後還能買幾秒（要待在出生區）
     price: {
       pistol: 0, tt33: 0, mpistol: 500, revolver: 600, deagle: 700,
-      sawedoff: 1000, mac10: 1050, shotgun: 1100, smg: 1200, aks: 1800, autoshotgun: 2000, burst: 2000, ak: 2700, carbine: 2900, rifle: 3000, dmr: 3800, sniper: 4700, lmg: 5000,
+      sawedoff: 1000, mac10: 1050, shotgun: 1100, smg: 1200, aks: 1800, autoshotgun: 2000, burst: 2000, ak: 2700, carbine: 2900, rifle: 3000, dmr: 3800, sniper: 4700, lmg: 3800,
       flash: 200, smoke: 300, frag: 300, stun: 300, molotov: 500, decoy: 50,
       light: 600, heavy: 1100, regen: 1300, kit: 400,
     },
