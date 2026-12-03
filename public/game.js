@@ -1207,13 +1207,15 @@ const TOKEN = (() => {
     return t;
   } catch { return mk(); }
 })();
-let reconn = null; // 對戰中斷線：{ until } → 每 2 秒試著連回去
+let reconn = null, serverRestart = false; // 對戰中斷線：{ until } → 每 2 秒試著連回去
 function connect(resume = false) {
   if (!resume) setStatus('連線中…');
   const url = (location.protocol === 'https:' ? 'wss://' : 'ws://') + location.host;
   const sock = new WebSocket(url);
   ws = sock;
   sock.onopen = () => send({ t: 'hello', name: profile.name.trim(), color: profile.color, token: TOKEN });
+  // 重連時：伺服器在重開的話，連線可能一直卡在「連線中」→ 4 秒沒連上就放棄這次，2 秒後再試
+  if (resume) setTimeout(() => { if (sock.readyState === 0) sock.close(); }, 4000);
   sock.onmessage = (ev) => handle(JSON.parse(ev.data));
   sock.onclose = () => {
     if (ws !== sock) return;
@@ -1235,20 +1237,39 @@ function reconnLater() {
     firing = false;
     for (const k in keys) keys[k] = false;
     if (me.acting) me.acting = null;
+    if (document.pointerLockElement) document.exitPointerLock(); // 放開滑鼠，才按得到「不等了」
+    $('paused').classList.add('hidden');
+    $('reconnMsg').textContent = serverRestart ? '伺服器正在更新到新版本，這場比賽沒辦法保留了。連回來之後會自動進入新版本。'
+      : '網路斷掉了。你的位置會保留 2 分鐘，這段時間由機器人代打，連回來就換回你。';
     $('reconn').classList.remove('hidden');
+    reconn.tick = setInterval(reconnTick, 1000); // 倒數每秒更新（連線卡住的時候也會動）
   }
+  if (reconnTick()) return;
+  clearTimeout(reconn.timer);
+  reconn.timer = setTimeout(() => { if (reconn && !ws) connect(true); }, 2000);
+}
+function reconnStop() {
+  if (!reconn) return;
+  clearTimeout(reconn.timer);
+  clearInterval(reconn.tick);
+  reconn = null;
+  $('reconn').classList.add('hidden');
+}
+// 更新倒數；時間到就放棄（回傳 true）
+function reconnTick() {
+  if (!reconn) return true;
+  const now = performance.now();
   if (now > reconn.until) {
-    reconn = null;
-    $('reconn').classList.add('hidden');
+    reconnStop();
+    if (ws) { const s = ws; ws = null; s.close(); }
     room = null;
     if (playing) exitMatch();
     roster.clear();
     showTitle('和伺服器的連線中斷了，請重新進入', 'scrMain');
-    return;
+    return true;
   }
   $('reconnLeft').textContent = `還會再試 ${Math.ceil((reconn.until - now) / 1000)} 秒`;
-  clearTimeout(reconn.timer);
-  reconn.timer = setTimeout(() => { if (reconn && !ws) connect(true); }, 2000);
+  return false;
 }
 // 手機切回 App、網路恢復：馬上試一次，不用等
 const reconnNow = () => { if (reconn && !ws) { clearTimeout(reconn.timer); connect(true); } };
@@ -1256,9 +1277,7 @@ document.addEventListener('visibilitychange', () => { if (!document.hidden) reco
 window.addEventListener('online', reconnNow);
 $('reconnQuit').addEventListener('click', () => {
   if (!reconn) return;
-  clearTimeout(reconn.timer);
-  reconn = null;
-  $('reconn').classList.add('hidden');
+  reconnStop();
   if (ws) { const s = ws; ws = null; s.close(); }
   room = null;
   if (playing) exitMatch();
@@ -2062,15 +2081,14 @@ function updateMatchbar(now) {
 function handle(m) {
   switch (m.t) {
     case 'hello': {
-      if (checkVersion(m.v)) return;
       const back = !!reconn;
       if (reconn) {
-        clearTimeout(reconn.timer);
-        reconn = null;
-        $('reconn').classList.add('hidden');
+        reconnStop();
         if (playing) exitMatch(); // 重新進場：伺服器會把房間、自己的狀態整個重送一次
         if (!m.resumed) { room = null; roster.clear(); }
       }
+      serverRestart = false;
+      if (checkVersion(m.v)) return; // 伺服器換新版本了：重新載入（重連回來的時候也要，不然會一直留在舊版本）
       me.id = m.id;
       helloed = true;
       setStatus('');
@@ -2537,6 +2555,9 @@ function handle(m) {
       $('resLog').classList.remove('hidden');
       break;
     }
+    case 'restart':
+      serverRestart = true; // 伺服器要重開（部署新版本）：等一下斷線時顯示正確的說明
+      break;
     case 'matchEnd':
       $('resLog').classList.add('hidden');
       if (m.best) { showResults(m, true); startReplay(m.best, () => revealResults()); } // 先播最佳擊殺再看結算
@@ -2658,7 +2679,7 @@ document.addEventListener('pointerlockchange', () => {
   if (IS_TOUCH || !playing) return;
   const locked = document.pointerLockElement === canvas;
   if (locked) { $('paused').classList.add('hidden'); $('settings').classList.add('hidden'); if (buyOpen) closeBuy(false); }
-  else if (!buyOpen && $('settings').classList.contains('hidden') && $('results').classList.contains('hidden') && !replay && room?.state !== 'results') {
+  else if (!reconn && !buyOpen && $('settings').classList.contains('hidden') && $('results').classList.contains('hidden') && !replay && room?.state !== 'results') {
     $('pauseHint').textContent = '遊戲仍在進行，其他人還能打你！';
     $('paused').classList.remove('hidden');
   }

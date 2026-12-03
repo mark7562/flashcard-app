@@ -2313,6 +2313,13 @@ function tick() {
 // 模擬測試用：直接 require 這個檔案時不開伺服器，改由測試程式自己推時間、建只有機器人的房間
 if (require.main === module) {
   setInterval(tick, TICK_MS);
+  // 部署新版本時主機會先送 SIGTERM：告訴大家伺服器要重開了（房間會不見），客戶端就不會傻等「保留位置」
+  process.on('SIGTERM', () => {
+    const data = JSON.stringify({ t: 'restart' });
+    for (const c of wss.clients) if (c.readyState === 1) c.send(data);
+    console.log('收到 SIGTERM，通知客戶端伺服器要重開');
+    setTimeout(() => process.exit(0), 300);
+  });
   server.listen(PORT, () => {
   console.log(`方塊戰場伺服器啟動：http://localhost:${PORT}`);
   setTimeout(() => { const t = Date.now(); BOT.warm(); console.log(`地圖網格預先算好（${Date.now() - t} ms）`); }, 50);
