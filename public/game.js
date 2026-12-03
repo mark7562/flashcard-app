@@ -1174,7 +1174,8 @@ function checkVersion(v) {
   if (tried === v) return false; // 同一個版本只自動重新載入一次，避免一直重整
   try { sessionStorage.setItem('ba-reload', v); } catch {}
   setStatus(`有新版本 ${v}，更新中…`);
-  location.replace(location.pathname + '?v=' + encodeURIComponent(v));
+  const q = new URLSearchParams(location.search); q.set('v', v); // 保留其他網址參數（例如 ?log=1）
+  location.replace(location.pathname + '?' + q.toString());
   return true;
 }
 // 打開網頁、從背景切回來時都檢查一次（不在對戰中才會重新載入）

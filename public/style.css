@@ -1034,5 +1034,5 @@ body.dmgrep-on #radar { visibility: hidden; }
 body.dmgrep-on #radio { display: none; }
 
 /* 開發用對戰記錄 */
-#logBadge { position: fixed; bottom: 80px; left: 12px; z-index: 60; pointer-events: none; font-size: 12px; color: #ff6b6b; background: rgba(0,0,0,.45); padding: 2px 8px; border-radius: 10px; }
+#logBadge { color: #ff6b6b; } /* 跟在左上角的延遲後面，不會蓋到錢或其他東西 */
 #resLog { align-self: center; width: auto; padding: 6px 18px; margin-top: 2px; }
