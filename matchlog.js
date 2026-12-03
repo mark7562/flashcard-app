@@ -96,8 +96,12 @@ function create(r, h) {
     const now = Date.now();
     if (isH(p)) {
       const air = msg ? !!msg.j : inAir(p);
-      const st = shots[w.id] || (shots[w.id] = { shots: 0, hits: 0, head: 0, air: 0, airHits: 0 });
+      const st = shots[w.id] || (shots[w.id] = { shots: 0, hits: 0, head: 0, air: 0, airHits: 0, engShots: 0, engHits: 0, engHead: 0 });
       st.shots++; if (air) st.air++;
+      // 交戰中：開槍那一刻畫面裡有看得到的敵人（朝煙裡、轉角預瞄、掃射空地不算）
+      const eng = [...r.players.values()].some((e) => e.alive && e.team !== p.team && seeFlags(p, e, now).sees);
+      if (eng) st.engShots++;
+      p._mlEng = eng;
       p._mlAir = air; p._mlShotAt = now;
       return;
     }
@@ -117,8 +121,9 @@ function create(r, h) {
     if (isH(p)) {
       const w = WPN.WEAPONS[weapon];
       if (w && !w.melee && !w.nade) {
-        const st = shots[weapon] || (shots[weapon] = { shots: 0, hits: 0, head: 0, air: 0, airHits: 0 });
+        const st = shots[weapon] || (shots[weapon] = { shots: 0, hits: 0, head: 0, air: 0, airHits: 0, engShots: 0, engHits: 0, engHead: 0 });
         st.hits++; if (head) st.head++;
+        if (p._mlEng && now - (p._mlShotAt || 0) < 300) { st.engHits++; if (head) st.engHead++; }
         if (p._mlAir && now - (p._mlShotAt || 0) < 300) st.airHits++;
       }
     }
@@ -161,6 +166,8 @@ function create(r, h) {
       ev.timeline = {
         lineOfSight: rel(s.los), botHadYouInView: rel(s.botSees), botLockedOnYou: rel(s.botTgt),
         botFirstShot: rel(s.botShot), youHadBotOnScreen: rel(s.youSee),
+        // 最後一次（越小越接近擊殺那一刻；超過 300 代表那之前就已經看不到了）
+        botLastHadYouInView: rel(s.botSeesLast), botLastLockedOnYou: rel(s.botTgtLast), youLastHadBotOnScreen: rel(s.youSeeLast), lastLineOfSight: rel(s.losLast),
         youFirstHit: rel(hits.find((x) => x.by === you.id && x.to === bot.id)?.t), botFirstHit: rel(hits.find((x) => x.by === bot.id && x.to === you.id)?.t),
       };
       ev.bot = botView(bot, you, now);
