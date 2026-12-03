@@ -1105,8 +1105,8 @@ function think(p, r, now, dt, api) {
         } else {
           // 到位：盯著敵人會來的方向（視線長的那幾個角度輪流看），不要一直左右擺
           const base = yawTo(o.look[0] - p.x, o.look[1] - p.z);
-          const key = `${o.scan ? 'scan' : o.look[0] + ',' + o.look[1]},${Math.round(p.x)},${Math.round(p.z)}`;
-          if (b.looksKey !== key) { b.looksKey = key; b.looks = o.scan ? o.scan.map((e) => yawTo(e[0] - p.x, e[1] - p.z)) : pickLooks(p, map.boxes, base, 0.45); b.glanceAt = 0; }
+          const key = `${o.look[0]},${o.look[1]},${Math.round(p.x)},${Math.round(p.z)}`;
+          if (b.looksKey !== key) { b.looksKey = key; b.looks = pickLooks(p, map.boxes, base, 0.45); b.glanceAt = 0; }
           lookYaw = glance(b, now, b.looks);
           if (b.alert && now - b.heardAt < 4000) lookYaw = yawTo(b.alert[0] - p.x, b.alert[1] - p.z);
           if (W.mag && !p.reloadUntil && ammo < W.mag) api.reload(p);
@@ -1713,8 +1713,7 @@ function bombObjective(p, b, r, nav, now) {
   // 盯著這個區域的某個入口（每個人盯不同的入口）；在點外等回防的人盯著包點
   const ent = map.entries[role];
   const look = b.retakeHold && role === b.role ? site(role).c : ent[(b.entryIdx ?? (b.entryIdx = Math.floor(Math.random() * ent.length))) % ent.length];
-  // 中路守點：三個入口輪流看（不是隨機死盯一個）
-  return { goal: hp, look, scan: role === 'mid' && !b.retakeHold && ent.length > 1 ? ent : null };
+  return { goal: hp, look };
 }
 // 一個包點裡「可能有人躲」的位置：守點位置、自動找的掩體位置、埋包後的守包位置（太近的合併）
 function clearSpots(map, nav, id) {
