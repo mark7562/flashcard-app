@@ -2,7 +2,7 @@
 let fake = 1e12; Date.now = () => fake; process.env.PORT = 0; const ol = console.log; console.log = () => {};
 const S = require(__dirname + '/../../server.js');
 const r = S.simRoom('comp', process.env.MAPN || 'desert', 'hard', 'hard', 5, {});
-const you = [...r.players.values()][0];
+const you = [...r.players.values()][0]; you.rtt = +(process.env.RTT || 120);
 r.logOn = true; r.mlogTestHuman = (p) => p === you;
 let data = null;
 S.startMatch(r);

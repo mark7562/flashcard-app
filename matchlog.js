@@ -9,6 +9,7 @@ const { segmentBlocked } = require('./geom.js');
 const HUMAN_FOV = 0.94; // 真人畫面的左右半視角（直向 75 度、16:9 螢幕大約 ±54 度）
 const GAP_MS = 1000; // 看不到超過 1 秒，再看到就算「重新出現」
 const HIT_KEEP_MS = 5000;
+const INTERP_MS = 100; // 跟 public/game.js 一樣：畫面上的別人比收到的位置再晚 0.1 秒（讓動作平順）
 
 const yawTo = (dx, dz) => Math.atan2(-dx, -dz);
 const angDiff = (a, b) => { let d = a - b; while (d > Math.PI) d -= 2 * Math.PI; while (d < -Math.PI) d += 2 * Math.PI; return Math.abs(d); };
@@ -39,6 +40,7 @@ function create(r, h) {
   let shots = {}; // 這回合真人的開槍統計
   let roundKills = new Map(), roundDeaths = new Map();
   let lastPhase = null;
+  let pings = new Map(), pingAll = new Map(), pingAt = 0; // 真人 id → 每秒取一次的 ping
   const isH = h.isHuman || ((p) => !p.bot); // 測試時可以指定某個機器人當「真人」
   const humans = () => [...r.players.values()].filter(isH);
   const sideName = (team) => (h.isB(r) ? (team === r.attackTeam ? '攻' : '守') : MAP.teams[team]?.name || String(team));
@@ -60,11 +62,15 @@ function create(r, h) {
   function tick(now) {
     if (r.phase !== lastPhase) {
       if (lastPhase === 'live') endRoundSummary();
-      if (r.phase === 'live') { pair.clear(); hits.length = 0; shots = {}; roundKills = new Map(); roundDeaths = new Map(); }
+      if (r.phase === 'live') { pair.clear(); hits.length = 0; shots = {}; roundKills = new Map(); roundDeaths = new Map(); pings = new Map(); }
       lastPhase = r.phase;
     }
     if (r.phase !== 'live' && r.mode !== 'tdm') return;
     while (hits.length && hits[0].t < now - HIT_KEEP_MS) hits.shift();
+    if (now - pingAt >= 1000) {
+      pingAt = now;
+      for (const hum of humans()) for (const m of [pings, pingAll]) { const a = m.get(hum.id) || []; a.push(Math.round(hum.rtt || 0)); m.set(hum.id, a); }
+    }
     for (const q of r.players.values()) if (q.alive) q._mlW = q.loadout?.[q.weapon] || q._mlW; // 死掉時手上的槍會被丟掉，先記住
     for (const hum of humans()) {
       if (!hum.alive) continue;
@@ -146,6 +152,8 @@ function create(r, h) {
       youPos: xyz(you), otherPos: xyz(other),
       dist: r1(Math.hypot(k.x - v.x, k.z - v.z)), dy: r1(k.y - v.y),
       weapon: lh?.w || k.loadout?.[k.weapon] || null, head: !!lh?.head,
+      ping: Math.round(you.rtt || 0), // 你當下的延遲（來回，毫秒）
+      screenLagMs: Math.round((you.rtt || 0) / 2 + INTERP_MS), // 敵人動作大約晚多久才出現在你的畫面上
     };
     if (bot) {
       const s = pair.get(key(bot, you)) || {};
@@ -176,11 +184,12 @@ function create(r, h) {
     m.set(you.id, (m.get(you.id) || 0) + 1);
   }
 
+  const pingSum = (a) => (a && a.length ? { min: Math.min(...a), avg: Math.round(a.reduce((x, y) => x + y, 0) / a.length), max: Math.max(...a) } : null);
   function endRoundSummary() {
     const last = r.roundLog?.[r.roundLog.length - 1];
     L.rounds.push({
       round: r.round, result: last ? { winner: last.winner, side: last.side, reason: last.reason } : null,
-      you: humans().map((p) => ({ name: p.name, side: sideName(p.team), kills: roundKills.get(p.id) || 0, deaths: roundDeaths.get(p.id) || 0 })),
+      you: humans().map((p) => ({ name: p.name, side: sideName(p.team), kills: roundKills.get(p.id) || 0, deaths: roundDeaths.get(p.id) || 0, ping: pingSum(pings.get(p.id)) })),
       shots,
     });
     shots = {};
@@ -190,7 +199,7 @@ function create(r, h) {
     if (lastPhase === 'live') endRoundSummary();
     lastPhase = null;
     L.endedAt = new Date().toISOString();
-    L.final = [...r.players.values()].map((p) => ({ name: p.name, bot: p.bot ? p.bot.level : null, team: p.team, kills: p.kills, deaths: p.deaths, assists: p.assists || 0 }));
+    L.final = [...r.players.values()].map((p) => ({ name: p.name, bot: p.bot ? p.bot.level : null, team: p.team, kills: p.kills, deaths: p.deaths, assists: p.assists || 0, ...(isH(p) ? { ping: pingSum(pingAll.get(p.id)) } : {}) }));
     for (const e of L.events) delete e._t;
     return L;
   }
