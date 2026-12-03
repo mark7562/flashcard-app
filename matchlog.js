@@ -193,6 +193,9 @@ function create(r, h) {
     // 死者附近的隊友：幾個、其中幾個看得到兇手
     const mates = [...r.players.values()].filter((q) => q.alive && q !== v && q.team === v.team && Math.hypot(q.x - v.x, q.z - v.z) < 30);
     ev.victimMates30m = mates.length;
+    // 這一殺之後雙方各剩幾人（殘局判斷：例如 1 對 1）
+    const alive = (t) => [...r.players.values()].filter((q) => q.alive && q !== v && q.team === t).length;
+    ev.aliveAfter = { yourTeam: alive(you.team), enemy: alive(other.team) };
     ev.victimMatesSeeKiller = mates.filter((q) => seeFlags(q, k, now).sees).length;
     if (you === k) {
       // 10 秒內你在這附近（15 公尺）殺了幾個（含這一個）：看是不是一直在同一個地方收人頭
