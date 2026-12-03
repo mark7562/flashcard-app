@@ -1172,9 +1172,12 @@ function think(p, r, now, dt, api) {
     }
   }
 
+  // 隊友喊閃光：背對爆點直到爆開
+  const away = b.flashAway && now >= b.flashAway.at && now < b.flashAway.until;
+  if (away) { const fp = b.flashAway.pt; lookYaw = yawTo(fp[0] - p.x, fp[2] - p.z) + Math.PI; }
   const stunK = (b.stunUntil || 0) > now ? 0.4 : 1; // 震撼彈：轉身、移動都變慢
   // 交戰時轉身最快；平常走路、掃視時轉得比較慢（像人一樣）
-  p.yaw = humanTurn(p.yaw, lookYaw, c.turn * stunK * (b.state === 'engage' ? 1 : 0.55), dt);
+  p.yaw = humanTurn(p.yaw, lookYaw, c.turn * stunK * (b.state === 'engage' || away ? 1 : 0.55), dt);
   p.yaw = Math.atan2(Math.sin(p.yaw), Math.cos(p.yaw));
   p.pitch += Math.max(-c.turn * stunK * dt, Math.min(c.turn * stunK * dt, lookPitch - p.pitch));
 
@@ -1803,6 +1806,18 @@ function flashOk(r, p, t, now, kind = 'flash') {
   if (now - fa[p.team] < 2500) return false;
   return !flashesMates(r, p, [t[0], (t[1] || 0) + (kind === 'flash' ? 1.5 : 0.3), t[2]], kind);
 }
+// 丟閃光時喊「閃光！」：看得到爆點的機器人隊友（包括丟的人自己）反應一下就轉頭背對，爆開後再轉回來
+function callFlash(r, p, pt, now) {
+  const boxes = MAP.get(r.rules.map).boxes, fuse = NADE.NADES.flash.fuse;
+  radio(r, p, 'flash', '閃光！轉頭！', now);
+  for (const q of r.players.values()) {
+    if (!q.alive || q.team !== p.team || !q.bot) continue;
+    const eye = [q.x, q.y + 1.6, q.z];
+    if (Math.hypot(pt[0] - eye[0], pt[1] - eye[1], pt[2] - eye[2]) > NADE.NADES.flash.range || segmentBlocked(pt, eye, boxes)) continue;
+    const react = q === p ? 0 : rand(150, 350) * (q.bot.level === 'easy' ? 1.5 : 1);
+    q.bot.flashAway = { at: now + react, until: now + fuse + 150, pt };
+  }
+}
 // 閃光／震撼在 pt 爆開：會不會閃到自己人（包括丟的人自己）
 // 看得到爆點、在範圍內、而且大致面向那邊（或面向 faceTo：衝點的人會看著包點）才算會被閃到
 function flashesMates(r, p, pt, kind, faceTo) {
@@ -1820,6 +1835,7 @@ function flashesMates(r, p, pt, kind, faceTo) {
       const d = Math.hypot(pt[0] - eye[0], pt[1] - eye[1], pt[2] - eye[2]);
       if (kind === 'stun') { if (d < NADE.NADES.stun.radius + 1 && !segmentBlocked(pt, eye, boxes)) { r.stats?.flashVeto?.('stun'); return true; } continue; }
       if (d > NADE.NADES.flash.range || segmentBlocked(pt, eye, boxes)) continue;
+      if (q.bot) continue; // 機器人（包括丟的人自己）聽到「閃光！」會轉頭
       if (q === p) { r.stats?.flashVeto?.('self'); return true; } // 丟的人自己看得到爆點：丟完一定還看著那邊
       const toPt = yawTo(pt[0] - x, pt[2] - z);
       const ang = Math.min(Math.abs(angleDiff(q.yaw, toPt)), n >= 2 && Math.hypot(vx, vz) > 1 ? Math.abs(angleDiff(yawTo(vx, vz), toPt)) : 9);
@@ -1904,6 +1920,7 @@ function nadeBrain(p, b, r, now, api, seeing) {
         const L = NADE.launch([p.x, p.y + 1.6, p.z], d, t.far), sim = NADE.simulate(map.boxes, L.o, L.v, kind);
         const e = sim.pts[sim.pts.length - 1];
         if (flashesMates(r, p, e, kind, t.face)) { b.throwing = null; b.nadeCd = now + 1500; api.switchTo(p, 'primary'); return null; }
+        if (kind === 'flash') callFlash(r, p, e, now);
       }
       api.throwNade(p, { d, far: t.far, o: [p.x, p.y + 1.6, p.z] });
       b.throwing = null;
@@ -1931,7 +1948,12 @@ function nadeBrain(p, b, r, now, api, seeing) {
   const flashTo = (slot, siteId, t, fallback) => {
     if (!slot) return null;
     const face = map.sites.find((x) => x.id === siteId)?.c;
-    if (kindOf(slot) === 'flash') { const f = flashPick(r, p, map, siteId, now, fallback); return f && flashOk(r, p, f, now) ? { slot, target: f, face } : null; }
+    if (kindOf(slot) === 'flash') {
+      const f = flashPick(r, p, map, siteId, now, fallback);
+      if (!f) { r.stats?.flashMiss?.('noSpot'); return null; }
+      if (!flashOk(r, p, f, now)) { r.stats?.flashMiss?.('notOk'); return null; }
+      return { slot, target: f, face };
+    }
     if (kindOf(slot) === 'stun') return flashOk(r, p, t, now, 'stun') ? { slot, target: t, face } : null;
     return { slot, target: t };
   };
@@ -2046,7 +2068,7 @@ function nadeBrain(p, b, r, now, api, seeing) {
   if (!pick) return null;
   const sol = solveThrow(map.boxes, eye, pick.target, p.loadout[pick.slot]);
   b.nadeCd = now + 2500;
-  if (!sol || sol.err > (['flash', 'molotov'].includes(p.loadout[pick.slot]) ? 3.5 : 6)) return null; // 閃光、火焰彈要丟得比較準才有用
+  if (!sol || sol.err > (['flash', 'molotov'].includes(p.loadout[pick.slot]) ? 3.5 : 6)) { if (p.loadout[pick.slot] === 'flash') r.stats?.flashMiss?.('aim'); return null; } // 閃光、火焰彈要丟得比較準才有用
   if (r.botPlan && ['flash', 'stun'].includes(p.loadout[pick.slot])) (r.botPlan.flashAt ||= [0, 0])[p.team] = now;
   api.switchTo(p, pick.slot);
   b.throwing = { slot: pick.slot, d: sol.d, far: sol.far, yaw: sol.yaw, pitch: sol.pitch, at: now, face: pick.face };
