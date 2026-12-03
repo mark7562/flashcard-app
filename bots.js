@@ -799,7 +799,8 @@ function think(p, r, now, dt, api) {
   if (seen && shotgunner && c.pistol && p.weapon !== 'melee' && !(b.knife && bestD < 3)) {
     // 霰彈槍：太遠先拔手槍邊打邊靠近，進到 11 公尺內換回霰彈槍
     if (p.weapon === 'primary' && bestD > 15 && p.ammoBy.secondary > 0) want = 'secondary';
-    else if (p.weapon === 'secondary' && (bestD < 11 || p.ammoBy.secondary <= 0) && p.ammoBy.primary > 0) want = 'primary';
+    // 手槍打光了：敵人還很遠就先換手槍的彈匣（霰彈槍打不到）；沒有備用子彈（生化模式）才換回霰彈槍
+    else if (p.weapon === 'secondary' && (bestD < 11 || (p.ammoBy.secondary <= 0 && p.reserve && !(p.reserve.secondary > 0))) && p.ammoBy.primary > 0) want = 'primary';
   } else if (seen) {
     if (b.knife && bestD < 3) want = 'melee'; // 貼很近就拔刀
     else if (longGun && c.pistol && bestD < 7 && p.ammoBy.secondary > 0) want = 'secondary'; // 狙擊手被貼臉就拔手槍
@@ -991,7 +992,19 @@ function think(p, r, now, dt, api) {
       if (b.strafeDir && Math.random() < c.jumpy) wantJump = true; // 偶爾邊閃邊跳
     }
     // 霰彈槍：用尋路繞過障礙物貼近（拿手槍靠近的時候也一樣）
-    b.pushing = (shotgunner && dist > 6 && !W.melee) || !!b.peek || !!b.closing;
+    // 拿著霰彈槍往遠處的敵人衝，卻 1.5 秒沒前進（走不過去）：不要乾站著，退到掩體等他靠近（6 秒內不再硬衝）
+    if (W.pellets && dist > 16 && !b.peek && now >= (b.sgHoldUntil || 0)) {
+      if (!b.pushChk) b.pushChk = { at: now, x: p.x, z: p.z };
+      else if (now - b.pushChk.at > 1500) {
+        if (Math.hypot(p.x - b.pushChk.x, p.z - b.pushChk.z) < 1) {
+          b.sgHoldUntil = now + 6000;
+          const cover = findCover(p, r.players.get(tgt.id) || tgt, nav);
+          if (cover) { b.state = 'retreat'; b.holdUntil = 0; setGoal(p, b, nav, cover[0], cover[1]); }
+        }
+        b.pushChk = null;
+      }
+    } else b.pushChk = null;
+    b.pushing = (shotgunner && dist > 6 && !W.melee && !(W.pellets && dist > 16 && now < (b.sgHoldUntil || 0))) || !!b.peek || !!b.closing;
     if (b.pushing) {
       if (!b.peek && (!b.path || now >= b.repathAt)) { setGoal(p, b, nav, tgt.x, tgt.z); b.repathAt = now + 700; }
       const f = followPath(p, b);
