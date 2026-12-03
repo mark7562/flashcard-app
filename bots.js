@@ -741,6 +741,9 @@ function think(p, r, now, dt, api) {
       if (sp > 3.8) { b.alert = [q.x, q.z]; b.heardAt = now; break; } // 跟玩家聽到腳步聲的門檻一樣（慢走聽不到）
     }
   }
+  // 撤退相關：手上的槍有子彈、沒在換彈；對方正朝我這邊看
+  const armed = (p.ammoBy[p.weapon] || 0) > 0 && !(p.reloadUntil > now);
+  const facingMe = (q) => Math.abs(angleDiff(q.yaw ?? 0, yawTo(p.x - q.x, p.z - q.z))) < 0.5;
   if (seen) {
     if (b.target !== seen.id) {
       // 同一個人剛剛才看到過：反應快很多，瞄準也不用從頭來
@@ -771,6 +774,10 @@ function think(p, r, now, dt, api) {
     b.lastSeen = [seen.x, seen.z, seen.y];
     b.lastSeenAt = now;
     if (b.state !== 'retreat') b.state = 'engage';
+    else if ((b.retWhy === 'hp' || b.retWhy === 'reload') && armed && (facingMe(seen) || !b.path || b.pathIdx >= b.path.length)) {
+      // 撤退中：對方正看著我（躲不掉了）、或到了掩體還是被看到（掩體沒用）→ 回頭還手，不要站著不開槍
+      b.state = 'engage'; b.path = null; b.retWhy = null;
+    }
   } else if (mem) {
     // 記憶中：維持交戰
   } else if (b.state === 'engage') {
@@ -781,10 +788,11 @@ function think(p, r, now, dt, api) {
   }
 
   // ---- 血量低：找掩護 ----
-  if (seen && c.retreatHp && p.hp <= c.retreatHp && !b.retreated && b.state === 'engage') {
+  // 對槍打到一半（對方正看著我、我有子彈）不撤退：轉身跑只會白白被打死；對方沒在看我才去躲
+  if (seen && c.retreatHp && p.hp <= c.retreatHp && !b.retreated && b.state === 'engage' && !(armed && facingMe(seen))) {
     const cover = findCover(p, seen, nav);
     if (cover) {
-      b.state = 'retreat';
+      b.state = 'retreat'; b.retWhy = 'hp';
       b.retreated = true;
       b.holdUntil = 0;
       setGoal(p, b, nav, cover[0], cover[1]);
@@ -832,7 +840,7 @@ function think(p, r, now, dt, api) {
   // 對槍中打光子彈、又不能拔手槍：不要站在原地換彈，邊換邊退到擋得住對方的掩體後面（面朝對方）
   if (seen && b.state === 'engage' && W.mag && p.reloadUntil > now && ammo <= 0 && !r.z && !p.actKind && b.level !== 'easy' && now - (b.rlRetAt || 0) > 4000) {
     const cover = findCover(p, seen, nav);
-    if (cover) { b.rlRetAt = now; b.state = 'retreat'; b.holdUntil = 0; setGoal(p, b, nav, cover[0], cover[1]); }
+    if (cover) { b.rlRetAt = now; b.state = 'retreat'; b.retWhy = 'reload'; b.holdUntil = 0; setGoal(p, b, nav, cover[0], cover[1]); }
   }
   // 大地圖中路撤退中：看得到人也邊打邊往包點退（打一串、退一段）
   const falling = !!(b.fall && b.fall.round === r.round && b.holdPt && Math.hypot(p.x - b.holdPt[0], p.z - b.holdPt[1]) > 7);
@@ -893,7 +901,7 @@ function think(p, r, now, dt, api) {
       else if (now - (b.avoidAt || 0) > 8000) {
         const cover = findCover(p, r.players.get(tgt.id) || tgt, nav);
         if (cover) {
-          b.avoidAt = now; b.state = 'retreat'; b.holdUntil = 0;
+          b.avoidAt = now; b.state = 'retreat'; b.retWhy = 'far'; b.holdUntil = 0;
           setGoal(p, b, nav, cover[0], cover[1]);
         }
       } else if (!hurtNow && !waited && !facing) {
@@ -999,7 +1007,7 @@ function think(p, r, now, dt, api) {
         if (b.pushChk.d - dist < 1) { // 1.5 秒沒有離敵人近 1 公尺（原地來回晃也算）
           b.sgHoldUntil = now + 6000;
           const cover = findCover(p, r.players.get(tgt.id) || tgt, nav);
-          if (cover) { b.state = 'retreat'; b.holdUntil = 0; setGoal(p, b, nav, cover[0], cover[1]); }
+          if (cover) { b.state = 'retreat'; b.retWhy = 'sg'; b.holdUntil = 0; setGoal(p, b, nav, cover[0], cover[1]); }
         }
         b.pushChk = null;
       }

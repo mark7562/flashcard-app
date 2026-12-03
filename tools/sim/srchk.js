@@ -4,7 +4,7 @@ const S = require(__dirname + '/../../server.js');
 const MAPN = process.env.MAPN || 'metro';
 let A = 0, D = 0, planted = 0, defused = 0, find = [], unfound = 0;
 for (let g = 0; g < +(process.argv[2] || 4); g++) {
-  const r = S.simRoom('comp', MAPN, 'normal', 'normal', 5, {});
+  const r = S.simRoom('comp', MAPN, process.env.LV || 'normal', process.env.LV || 'normal', 5, {});
   S.startMatch(r);
   let pa = 0, found = false, round = -1;
   for (let i = 0; i < 20 * 60 * 120 && r.state === 'playing'; i++) { fake += S.TICK_MS; S.tick();
