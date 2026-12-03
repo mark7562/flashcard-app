@@ -1689,6 +1689,7 @@ function applyDamage(p, target, dmg, headshot, weapon, now, extra = {}) {
     const foes = [...r.players.values()].filter((q) => q.alive && q.team !== p.team).length + 1; // 包含剛被打倒的這個
     if (!mates) clutch = foes;
   }
+  r.stats?.kill?.(p, target);
   const ns = !!(WEAPONS[weapon]?.hipCone && p.lastHip);
   toRoom(r, { t: 'kill', killer: p.id, rs: isZ(r) && target.team === 1 && !target.out ? target.respawnMs : undefined, victim: target.id, head: headshot, w: weapon, kk: p.kills, vd: target.deaths, score: r.score, kx: p.x, kz: p.z, khp: p.hp, as: assists.length ? assists : undefined,
     rk: p.roundKills, first: first || undefined, clutch: clutch || undefined, smoke: extra.smoke || undefined, ns: ns || undefined });
