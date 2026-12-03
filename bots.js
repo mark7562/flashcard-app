@@ -798,7 +798,7 @@ function think(p, r, now, dt, api) {
   const tgtD = tgt ? Math.hypot(tgt.x - p.x, tgt.z - p.z) : Infinity;
   if (seen && shotgunner && c.pistol && p.weapon !== 'melee' && !(b.knife && bestD < 3)) {
     // 霰彈槍：太遠先拔手槍邊打邊靠近，進到 11 公尺內換回霰彈槍
-    if (p.weapon === 'primary' && bestD > 15 && p.ammoBy.secondary > 0) want = 'secondary';
+    if (p.weapon === 'primary' && bestD > 15 && (p.ammoBy.secondary > 0 || !p.reserve || p.reserve.secondary > 0)) want = 'secondary'; // 手槍彈匣空的也換過去（會自己換彈）
     // 手槍打光了：敵人還很遠就先換手槍的彈匣（霰彈槍打不到）；沒有備用子彈（生化模式）才換回霰彈槍
     else if (p.weapon === 'secondary' && (bestD < 11 || (p.ammoBy.secondary <= 0 && p.reserve && !(p.reserve.secondary > 0))) && p.ammoBy.primary > 0) want = 'primary';
   } else if (seen) {
@@ -994,9 +994,9 @@ function think(p, r, now, dt, api) {
     // 霰彈槍：用尋路繞過障礙物貼近（拿手槍靠近的時候也一樣）
     // 拿著霰彈槍往遠處的敵人衝，卻 1.5 秒沒前進（走不過去）：不要乾站著，退到掩體等他靠近（6 秒內不再硬衝）
     if (W.pellets && dist > 16 && !b.peek && now >= (b.sgHoldUntil || 0)) {
-      if (!b.pushChk) b.pushChk = { at: now, x: p.x, z: p.z };
+      if (!b.pushChk) b.pushChk = { at: now, d: dist };
       else if (now - b.pushChk.at > 1500) {
-        if (Math.hypot(p.x - b.pushChk.x, p.z - b.pushChk.z) < 1) {
+        if (b.pushChk.d - dist < 1) { // 1.5 秒沒有離敵人近 1 公尺（原地來回晃也算）
           b.sgHoldUntil = now + 6000;
           const cover = findCover(p, r.players.get(tgt.id) || tgt, nav);
           if (cover) { b.state = 'retreat'; b.holdUntil = 0; setGoal(p, b, nav, cover[0], cover[1]); }
