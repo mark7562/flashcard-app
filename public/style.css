@@ -1032,3 +1032,7 @@ body.touch #dmgRep { top: max(100px, calc(env(safe-area-inset-top) + 92px)); }
 /* 傷害報告出現時，暫時把小地圖和無線電藏起來（同一個位置） */
 body.dmgrep-on #radar { visibility: hidden; }
 body.dmgrep-on #radio { display: none; }
+
+/* 開發用對戰記錄 */
+#logBadge { position: fixed; bottom: 80px; left: 12px; z-index: 60; pointer-events: none; font-size: 12px; color: #ff6b6b; background: rgba(0,0,0,.45); padding: 2px 8px; border-radius: 10px; }
+#resLog { align-self: center; width: auto; padding: 6px 18px; margin-top: 2px; }

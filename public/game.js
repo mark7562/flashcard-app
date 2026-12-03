@@ -478,7 +478,7 @@ function shoot(now) {
   const seed = (Math.random() * 2147483647) | 0;
   const hip = !!w.hipCone && (!full || !me.onGround); // 狙擊槍沒開鏡（或人在空中）：子彈落在大圈圈裡
   const d = camDir.toArray().map((v) => +v.toFixed(4));
-  send({ t: 'shoot', d, o: origin.toArray().map((v) => +v.toFixed(3)), s: seed, h: hip ? 1 : 0, a: full ? 1 : 0, m: +mk.toFixed(2) });
+  send({ t: 'shoot', d, o: origin.toArray().map((v) => +v.toFixed(3)), s: seed, h: hip ? 1 : 0, a: full ? 1 : 0, m: +mk.toFixed(2), j: me.onGround ? undefined : 1 });
 
   // 跟伺服器用同一個種子算出彈道
   let dirs = [d];
@@ -1281,6 +1281,7 @@ function onRoom(r) {
   // 倒數結束、正式開打：從這時候開始算 10 秒換套裝時間
   if (r && r.phase === 'live' && room?.phase !== 'live' && playing) { me.kitUntil = performance.now() + KIT_MS; me.firedSince = false; }
   room = r;
+  $('logBadge').classList.toggle('hidden', !(r && r.log && r.state === 'playing'));
   if (!r) {
     if (playing) exitMatch();
     roster.clear();
@@ -1888,6 +1889,19 @@ function showResults(m, later = false) {
   if (!later) revealResults();
 }
 let resultWinner = -1;
+let mlogData = null;
+function saveMlog() {
+  if (!mlogData) return;
+  const blob = new Blob([JSON.stringify(mlogData, null, 1)], { type: 'application/json' });
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob);
+  a.download = `matchlog_${mlogData.map}_${mlogData.startedAt.slice(0, 16).replace(/[:T]/g, '-')}.json`;
+  document.body.append(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+}
+$('resLog').addEventListener('click', saveMlog);
 function revealResults() {
   resultsEnd = performance.now() + 12000;
   $('results').classList.remove('hidden');
@@ -2516,7 +2530,15 @@ function handle(m) {
       if (isZ()) setPickups([]);
       break;
     }
+    case 'mlog': {
+      // 開發用對戰記錄（?log=1 開的房間）：結算畫面多一顆下載按鈕
+      mlogData = m.data;
+      saveMlog(); // 直接存一份；沒存到的話結算畫面還有按鈕可以再下載
+      $('resLog').classList.remove('hidden');
+      break;
+    }
     case 'matchEnd':
+      $('resLog').classList.add('hidden');
       if (m.best) { showResults(m, true); startReplay(m.best, () => revealResults()); } // 先播最佳擊殺再看結算
       else showResults(m);
       break;

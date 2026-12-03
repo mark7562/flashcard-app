@@ -8,6 +8,7 @@ const MAP = require('./public/map.js');
 const { rayBox, raySphere, segmentBlocked } = require('./geom.js');
 const NADE = require('./public/nades.js');
 const BOT = require('./bots.js');
+const MLOG = require('./matchlog.js'); // 開發用對戰記錄（網址 ?log=1 開房才會記）
 const WPN = require('./public/weapons.js');
 const CHAT = require('./chatter.js');
 const QUICK = require('./public/quick.js');
@@ -202,7 +203,7 @@ function roomState(r) {
   if (r.state === 'results') timeLeft = Math.max(0, r.resultsUntil - now);
   return {
     code: r.code, name: r.name, hostId: r.hostId, mode: r.mode, rules: r.rules, state: r.state,
-    locked: !!r.password, score: r.score, roundWins: r.roundWins, round: r.round, phase: r.phase, timeLeft, ready,
+    locked: !!r.password, log: !!r.logOn, score: r.score, roundWins: r.roundWins, round: r.round, phase: r.phase, timeLeft, ready,
     attackTeam: r.attackTeam, bomb: isB(r) ? bombSummary(r) : null,
     buyLeft: isComp(r) && r.state === 'playing' ? (r.phase === 'freeze' ? Math.max(0, r.phaseUntil - now) + ECON.buyMs : r.phase === 'live' ? Math.max(0, r.buyUntil - now) : 0) : 0,
     z: isZ(r) && r.z ? { infectIn: r.z.started ? 0 : Math.max(0, r.z.infectAt - now), started: r.z.started, heroOn: r.z.heroOn } : null,
@@ -240,6 +241,7 @@ function createRoom(p, msg) {
     hostId: p.id, state: 'lobby', players: new Map(),
     score: [0, 0], roundWins: [0, 0], round: 0, phase: null, phaseUntil: 0, endsAt: 0, resultsUntil: 0, pendingEnd: null,
     rec: [], recEv: [], best: null, bestScore: 0, pendingBest: null, nades: [], smokes: [], fires: [],
+    logOn: !!msg.log,
   };
   if (isB(r)) { r.rules.map = MAP.bombMaps.includes(msg.map) ? msg.map : BOMB.map; r.rules.rounds = isComp(r) ? COMP.win : 7; }
   if (isZ(r)) { r.rules.map = MAP.zombieMaps.includes(msg.map) ? msg.map : 'hospital'; r.rules.rounds = 7; }
@@ -316,6 +318,7 @@ function startMatch(r) {
   // 上一場是爆破競賽的話身上的東西是買的（可能是空的）：換回自己的套裝
   for (const p of r.players.values()) if (p.kitPick) p.loadout = { ...p.kitPick };
   if (isComp(r)) compInit(r);
+  if (r.logOn) { r.mlog = MLOG.create(r, { navFor: BOT.navFor, LEVELS: BOT.LEVELS, isB, scoped, isHuman: r.mlogTestHuman }); r.stats = r.mlog.stats; }
   console.log(`[房] ${r.code} 開戰（${{ tdm: '團隊死鬥', elim: '回合殲滅', bomb: '爆破模式', comp: '爆破競賽', zombie: '生化模式', hero: '生化英雄' }[r.mode]}，${mapOf(r).name}，${r.players.size} 人）`);
   // 先等大家載入地圖（最多 10 秒），再倒數 5 秒
   startRound(r, true);
@@ -1082,6 +1085,11 @@ function endMatch(r, winner, reason = '') {
     best, roundLog: r.roundLog,
   });
   r.rec = []; r.recEv = []; r.best = null;
+  if (r.mlog) {
+    const data = r.mlog.finish();
+    for (const p of r.players.values()) if (!p.bot) send(p.ws, { t: 'mlog', data });
+    r.mlog = null; r.stats = null;
+  }
   syncRoom(r);
   console.log(`[房] ${r.code} 對戰結束，${winner < 0 ? '平手' : MAP.teams[winner].name + '獲勝'}`);
 }
@@ -1758,7 +1766,7 @@ function handleShoot(p, msg) {
   finishReload(p, now);
   if (p.reloadUntil && w.shells && p.ammoBy[p.weapon] > 0) { p.reloadUntil = 0; sendReserve(p); } // 霰彈槍裝到一半可以直接開槍
   if (p.reloadUntil || p.ammoBy[p.weapon] <= 0) return;
-  r.stats?.shot?.(p, w);
+  r.stats?.shot?.(p, w, msg);
   let d = aimDir(msg);
   if (!d) return;
   if (w.burst) p.burstN = p.burstN > 0 && p.burstN < w.burst.n && now - p.lastShot < w.fireMs ? p.burstN + 1 : 1;
@@ -2281,6 +2289,7 @@ function tick() {
     for (const p of r.players.values()) {
       if (p.bot && r.state === 'playing') BOT.think(p, r, now, TICK_MS / 1000, api);
     }
+    r.stats?.tick?.(now);
     // 機器人的無線電：送給同隊的真人
     if (r.radioQ?.length) {
       for (const m of r.radioQ) for (const q of r.players.values()) if (!q.bot && q.team === m.team) send(q.ws, { t: 'radio', id: m.id, text: m.text });

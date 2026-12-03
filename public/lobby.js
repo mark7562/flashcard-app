@@ -230,7 +230,7 @@ export function initLobby(opts) {
   setMode('tdm');
   $('createBtn').addEventListener('click', () => {
     uiClick();
-    send({ t: 'create', name: $('roomName').value.trim() || `${profile.name}的房間`, mode: createMode, password: $('roomPass').value.trim() });
+    send({ t: 'create', name: $('roomName').value.trim() || `${profile.name}的房間`, mode: createMode, password: $('roomPass').value.trim(), log: new URLSearchParams(location.search).has('log') ? 1 : undefined });
   });
   $('roomName').addEventListener('focus', () => { if (!$('roomName').value) $('roomName').placeholder = `${profile.name}的房間`; });
 
