@@ -483,6 +483,7 @@ function findCover(p, enemy, nav) {
 // 聽聲辨位：跟真人一樣只知道「大概在那邊」，不是精確座標
 // 誤差隨距離變大（老手聽得比較準）；隔著牆更不準。mul：額外放大（隊友報點）
 function guessPos(p, q, mul = 1) {
+  if (p.bot.exactHear) return [q.x, q.z]; // 只有模擬用：舊版（精確位置）對照組
   const c = p.bot.cfg, d = Math.hypot(q.x - p.x, q.z - p.z);
   const map = MAP.get(p.room.rules.map);
   const wall = segmentBlocked([p.x, p.y + 1.6, p.z], [q.x, q.y + 1.2, q.z], map.boxes);
@@ -492,6 +493,7 @@ function guessPos(p, q, mul = 1) {
 }
 // 被打到：方向是準的（像受傷指示），距離不準
 function guessDir(p, q) {
+  if (p.bot.exactHear) return [q.x, q.z];
   const c = p.bot.cfg, dx = q.x - p.x, dz = q.z - p.z, d = Math.hypot(dx, dz) || 1;
   const k = Math.max(0.3, 1 + (Math.random() * 2 - 1) * Math.min(0.6, (c.hearErr ?? 0.18) * 2.5));
   return [p.x + dx * k, p.z + dz * k];
