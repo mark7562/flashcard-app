@@ -1634,6 +1634,7 @@ function readyToFire(p, now) {
 }
 // extra：{ smoke: 子彈穿過煙霧 }
 function applyDamage(p, target, dmg, headshot, weapon, now, extra = {}) {
+  p.room?.stats?.hit?.(p, target, headshot, weapon, dmg);
   const r = p.room;
   p.protectUntil = 0; // 攻擊就取消重生保護
   if (now < target.protectUntil) return;
@@ -1757,6 +1758,7 @@ function handleShoot(p, msg) {
   finishReload(p, now);
   if (p.reloadUntil && w.shells && p.ammoBy[p.weapon] > 0) { p.reloadUntil = 0; sendReserve(p); } // 霰彈槍裝到一半可以直接開槍
   if (p.reloadUntil || p.ammoBy[p.weapon] <= 0) return;
+  r.stats?.shot?.(p, w);
   let d = aimDir(msg);
   if (!d) return;
   if (w.burst) p.burstN = p.burstN > 0 && p.burstN < w.burst.n && now - p.lastShot < w.fireMs ? p.burstN + 1 : 1;
