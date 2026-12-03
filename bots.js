@@ -834,18 +834,15 @@ function think(p, r, now, dt, api) {
     if (cover) { b.rlRetAt = now; b.state = 'retreat'; b.holdUntil = 0; setGoal(p, b, nav, cover[0], cover[1]); }
   }
   // 交叉火力：正在打 A，卻被看得到的 B 打中 → 退到擋得住 B 的掩體（最多每 4 秒一次）；找不到掩體就轉過去打 B
-  if (seen && b.state === 'engage' && b.hurtBy && b.hurtBy !== seen.id && now - (b.hurtAt || 0) < 250 && b.xfKey !== b.hurtAt) {
-    b.xfKey = b.hurtAt; // 每一次被打只判斷一次
+  if (seen && b.state === 'engage' && b.hurtBy && b.hurtBy !== seen.id && now - (b.hurtAt || 0) < 250 && !r.z && !p.actKind && b.level !== 'easy' && now - (b.xfAt || 0) > 4000) {
     const a = r.players.get(b.hurtBy);
-    const why = r.z ? 'zombie' : p.actKind ? 'busy' : b.level === 'easy' ? 'easy' : now - (b.xfAt || 0) <= 4000 ? 'cooldown'
-      : !(a && a.alive && a.team !== p.team) ? 'gone' : !canSee(p, a, map.boxes, r.smokes, now) ? 'unseen' : null;
-    if (!why) {
+    if (a && a.alive && a.team !== p.team && canSee(p, a, map.boxes, r.smokes, now)) {
       b.xfAt = now;
+      r.stats?.xfire?.(p);
       const cover = findCover(p, a, nav);
       if (cover) { b.state = 'retreat'; b.holdUntil = 0; setGoal(p, b, nav, cover[0], cover[1]); }
       else b.xfTgt = { id: a.id, until: now + 1000 };
-      r.stats?.xfire?.(p, { ok: true, a, tgt: seen, cover });
-    } else r.stats?.xfire?.(p, { ok: false, why, a, tgt: seen });
+    }
   }
   // 大地圖中路撤退中：看得到人也邊打邊往包點退（打一串、退一段）
   const falling = !!(b.fall && b.fall.round === r.round && b.holdPt && Math.hypot(p.x - b.holdPt[0], p.z - b.holdPt[1]) > 7);
