@@ -1565,7 +1565,7 @@ function detonate(r, n, now) {
       r.stats?.flashed?.(owner, q, ms, full);
     }
   } else if (n.kind === 'smoke') {
-    const sm = { id: n.nid, x, y: Math.max(0, y - 0.1), z, at: now };
+    const sm = { id: n.nid, x, y: Math.max(0, y - 0.1), z, at: now, team: owner ? owner.team : null }; // team：機器人分得出是不是敵人丟的煙
     r.smokes.push(sm);
     // 煙霧蓋掉火焰
     for (const f of r.fires) if (Math.hypot(f.x - x, f.z - z) < cfg.radius + NADE.NADES.molotov.radius * 0.6) { f.until = now; ev.out = (ev.out || []).concat(f.id); }
