@@ -30,19 +30,19 @@ const LEVELS = {
     label: '新手', partialMs: 900, react: [950, 1400], reactPerM: 16, reactPerRad: 520, turn: 2.4, error: 0.11, track: 0.5, head: 0.01,
     burst: [2, 3], pause: [650, 1100], spray: 0.25, strafe: 0, retreatHp: 0, hear: 0, flank: false,
     fov: 0.85, notice: 30, rangeFalloff: 20, speed: 4.8, spot: 0.15, guardMs: [2000, 4000], jumpy: 0, knife: 0, pistol: false, stopShot: 0.25,
-    recoilComp: 0.2, nadeErr: 0.07,
+    recoilComp: 0.2, nadeErr: 0.07, hearErr: 0.3,
   },
   normal: {
     label: '普通', partialMs: 550, react: [520, 800], reactPerM: 12, reactPerRad: 320, turn: 3.8, error: 0.06, track: 0.9, head: 0.08,
     burst: [3, 5], pause: [380, 650], spray: 0.18, strafe: 0.4, retreatHp: 30, hear: 24, flank: false,
     fov: 0.96, notice: 18, rangeFalloff: 30, speed: 5.8, spot: 0.45, guardMs: [3000, 6000], jumpy: 0.1, knife: 0.25, pistol: true, stopShot: 0.8,
-    recoilComp: 0.5, nadeErr: 0.03,
+    recoilComp: 0.5, nadeErr: 0.03, hearErr: 0.18,
   },
   hard: {
     label: '老手', partialMs: 350, react: [270, 420], reactPerM: 7, reactPerRad: 200, turn: 5.5, error: 0.032, track: 2, head: 0.25,
     burst: [4, 7], pause: [240, 420], spray: 0.12, strafe: 0.9, retreatHp: 35, hear: 40, flank: true,
     fov: 1.0, notice: 10, rangeFalloff: 45, speed: 6.3, spot: 0.6, guardMs: [3500, 7000], jumpy: 0.25, knife: 0.5, pistol: true, stopShot: 1,
-    recoilComp: 0.75, nadeErr: 0.01,
+    recoilComp: 0.75, nadeErr: 0.01, hearErr: 0.1,
   },
 };
 
@@ -480,6 +480,23 @@ function findCover(p, enemy, nav) {
   return best;
 }
 
+// 聽聲辨位：跟真人一樣只知道「大概在那邊」，不是精確座標
+// 誤差隨距離變大（老手聽得比較準）；隔著牆更不準。mul：額外放大（隊友報點）
+function guessPos(p, q, mul = 1) {
+  const c = p.bot.cfg, d = Math.hypot(q.x - p.x, q.z - p.z);
+  const map = MAP.get(p.room.rules.map);
+  const wall = segmentBlocked([p.x, p.y + 1.6, p.z], [q.x, q.y + 1.2, q.z], map.boxes);
+  const e = Math.max(1, d * (c.hearErr ?? 0.18)) * (wall ? 1.6 : 1) * mul;
+  const a = Math.random() * Math.PI * 2, k = e * Math.sqrt(Math.random());
+  return [q.x + Math.cos(a) * k, q.z + Math.sin(a) * k];
+}
+// 被打到：方向是準的（像受傷指示），距離不準
+function guessDir(p, q) {
+  const c = p.bot.cfg, dx = q.x - p.x, dz = q.z - p.z, d = Math.hypot(dx, dz) || 1;
+  const k = Math.max(0.3, 1 + (Math.random() * 2 - 1) * Math.min(0.6, (c.hearErr ?? 0.18) * 2.5));
+  return [p.x + dx * k, p.z + dz * k];
+}
+
 // 聽到槍聲
 function hear(p, shooter, now, range = Infinity) {
   const b = p.bot, c = b.cfg;
@@ -490,24 +507,25 @@ function hear(p, shooter, now, range = Infinity) {
   if (WPN.isBombMode(p.room.mode)) {
     // 爆破模式：不離開崗位去找人；聽到包點附近有槍聲就通知隊友轉點，很近的話轉頭看
     if (shooter.team !== p.team) bombAlert(p.room, p, shooter, now);
-    if (d < Math.min(c.hear || 15, 18)) { b.alert = [shooter.x, shooter.z]; b.heardAt = now; }
+    if (d < Math.min(c.hear || 15, 18)) { b.alert = guessPos(p, shooter); b.heardAt = now; }
     // 附近有敵人開槍：先停下來、槍口對著聲音那邊（不要繼續慢慢排點走進去被打）
     if (shooter.team !== p.team && d < 22) b.alertHold = Math.max(b.alertHold || 0, now + rand(1200, 2400));
     return;
   }
   if (d > c.hear) return;
   const nav = navFor(MAP.get(p.room.rules.map));
-  let gx = shooter.x, gz = shooter.z;
+  const g = guessPos(p, shooter);
+  let gx = g[0], gz = g[1];
   if (c.flank && d > 8) {
     // 老手會從側面繞過去
     const side = Math.random() < 0.5 ? -1 : 1;
     const nx = -(shooter.z - p.z) / d, nz = (shooter.x - p.x) / d;
-    const fx = shooter.x + nx * 7 * side, fz = shooter.z + nz * 7 * side;
+    const fx = g[0] + nx * 7 * side, fz = g[1] + nz * 7 * side;
     if (walkableAt(nav, fx, fz)) { gx = fx; gz = fz; }
   }
   b.state = 'investigate';
   b.heardAt = now;
-  b.alert = [shooter.x, shooter.z];
+  b.alert = g;
   b.guard = null;
   setGoal(p, b, nav, gx, gz);
 }
@@ -518,21 +536,22 @@ function damaged(p, attacker, now) {
   if (!p.alive) return;
   b.hurtAt = now;
   b.hurtBy = attacker.id;
-  b.hurtFrom = [attacker.x, attacker.z];
+  const from = guessDir(p, attacker);
+  b.hurtFrom = from;
   if (WPN.isBombMode(p.room?.mode)) {
     teamSaw(p.room, p.team, attacker, now); // 隊友也知道那邊有人
-    if (b.state !== 'engage') { b.alert = [attacker.x, attacker.z]; b.heardAt = now; }
+    if (b.state !== 'engage') { b.alert = from; b.heardAt = now; }
     return;
   }
   if (b.state === 'engage') return;
-  b.alert = [attacker.x, attacker.z];
-  b.lastSeen = [attacker.x, attacker.z, attacker.y];
+  b.alert = from;
+  b.lastSeen = [from[0], from[1], attacker.y];
   b.lastSeenAt = now;
   b.guard = null;
   if (b.state !== 'retreat' && now - b.heardAt > 800) {
     b.state = 'investigate';
     b.heardAt = now;
-    setGoal(p, b, navFor(MAP.get(p.room.rules.map)), attacker.x, attacker.z);
+    setGoal(p, b, navFor(MAP.get(p.room.rules.map)), from[0], from[1]);
   }
 }
 
@@ -738,7 +757,7 @@ function think(p, r, now, dt, api) {
       if (d > 15) continue;
       const h = q.history, n = h.length;
       const sp = n >= 3 ? Math.hypot(h[n - 1].x - h[n - 3].x, h[n - 1].z - h[n - 3].z) / Math.max(0.05, (h[n - 1].t - h[n - 3].t) / 1000) : 0;
-      if (sp > 3.8) { b.alert = [q.x, q.z]; b.heardAt = now; break; } // 跟玩家聽到腳步聲的門檻一樣（慢走聽不到）
+      if (sp > 3.8) { b.alert = guessPos(p, q); b.heardAt = now; break; } // 跟玩家聽到腳步聲的門檻一樣（慢走聽不到）
     }
   }
   // 敵人的煙：守點、走路時盯著煙靠我這邊的邊緣（有人要從裡面衝出來），衝出來的人反應比較快（新手不會）
@@ -2255,7 +2274,7 @@ function contact(r, a, v, now) {
   for (const q of r.players.values()) {
     if (!q.bot || !q.alive || q === v || q.team !== v.team || q.bot.state === 'engage') continue;
     if (Math.hypot(q.x - v.x, q.z - v.z) > 25) continue;
-    q.bot.alert = [a.x, a.z]; q.bot.heardAt = now; q.bot.mateHurtAt = now;
+    q.bot.alert = guessPos(q, a, 1.8); q.bot.heardAt = now; q.bot.mateHurtAt = now; // 隊友喊的是大概位置
     q.bot.alertHold = Math.max(q.bot.alertHold || 0, now + rand(1000, 2000));
   }
 }
