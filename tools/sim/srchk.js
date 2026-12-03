@@ -17,4 +17,4 @@ for (let g = 0; g < +(process.argv[2] || 4); g++) {
   S.rooms.delete(r.code);
 }
 find.sort((a, b) => a - b);
-ol(MAPN, { A, D, atk: (A / (A + D)).toFixed(2), planted, defused, foundCount: find.length, unfound, findMedianS: find[find.length >> 1], findP90: find[Math.floor(find.length * 0.9)] });
+ol(MAPN, JSON.stringify({ A, D, atk: (A / (A + D)).toFixed(2), planted, defused, foundCount: find.length, unfound, findMedianS: find[find.length >> 1], findP90: find[Math.floor(find.length * 0.9)] }));
