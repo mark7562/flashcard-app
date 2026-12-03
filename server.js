@@ -1788,7 +1788,7 @@ function handleShoot(p, msg) {
     if (dd[1] < 0) best = Math.min(best, -o[1] / dd[1]); // 地面
     let target = null, headshot = false;
     for (const [q, pos] of targets) {
-      const th = raySphere(o, dd, [pos.x, pos.y + 1.6, pos.z], 0.3);
+      const th = raySphere(o, dd, [pos.x, pos.y + 1.6, pos.z], 0.26);
       const tb = rayBox(o, dd, [pos.x - 0.42, pos.y, pos.z - 0.42], [pos.x + 0.42, pos.y + 1.42, pos.z + 0.42]);
       const t = Math.min(th, tb);
       if (t < best) { best = t; target = [q, pos]; headshot = th <= tb; }
@@ -1952,7 +1952,7 @@ function knifeTick(r, now) {
       if (dir[1] < 0 && a[1] + dir[1] * best < 0) { best = Math.min(best, -a[1] / dir[1]); wall = true; }
       for (const q of r.players.values()) {
         if (!q.alive || q.team === k.team) continue;
-        const th = raySphere(a, dir, [q.x, q.y + 1.6, q.z], 0.3);
+        const th = raySphere(a, dir, [q.x, q.y + 1.6, q.z], 0.26);
         const tb = rayBox(a, dir, [q.x - 0.42, q.y, q.z - 0.42], [q.x + 0.42, q.y + 1.42, q.z + 0.42]);
         const tt = Math.min(th, tb);
         if (tt < best) { best = tt; hitQ = q; head = th <= tb; wall = false; }
