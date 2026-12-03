@@ -1373,8 +1373,29 @@ function pickType(table, recent) {
   if (recent[0]) t[recent[0]] = (t[recent[0]] || 0) * (recent[0] === recent[1] ? 0 : 0.5);
   return weighted(Object.values(t).some((v) => v > 0) ? t : table);
 }
+// 中路範圍：用地圖本來的中路守點＋中路入口圈出來（不另外寫死座標）
+function midZone(map) {
+  if (map._midZone !== undefined) return map._midZone;
+  const pts = [...(map.holds?.mid || []), ...(map.entries?.mid || [])];
+  if (!pts.length) return (map._midZone = null);
+  const cx = pts.reduce((a, q) => a + q[0], 0) / pts.length, cz = pts.reduce((a, q) => a + q[1], 0) / pts.length;
+  return (map._midZone = { x: cx, z: cz, r: Math.max(...pts.map((q) => Math.hypot(q[0] - cx, q[1] - cz))) + 4 });
+}
+const inMid = (map, x, z) => { const m = midZone(map); return !!m && Math.hypot(x - m.x, z - m.z) < m.r; };
+// 守方會應變：上一回合中路有沒有被壓（只用守方自己看到、自己死掉的資訊）→ 中路壓力 0～3；換邊歸零
+function midPressure(r, old) {
+  const def = 1 - r.attackTeam;
+  if (!r.midP || r.midP.def !== def) r.midP = { def, v: 0, hits: [] };
+  if (old && old.defTeam === def) {
+    r.midP.v = Math.max(0, Math.min(3, r.midP.v + (old.midHit ? 1 : -1)));
+    const hit = r.bomb?.site || old.alert; // 上回合被打的包點（下了包的點、或守方發現有人來的點）
+    if (hit) { r.midP.hits.unshift(hit); r.midP.hits.length = Math.min(r.midP.hits.length, 3); }
+  }
+  return r.midP;
+}
 function teamPlan(r, now) {
   if (!r.botPlan || r.botPlan.round !== r.round) {
+    const mp = midPressure(r, r.botPlan);
     const site = Math.random() < 0.5 ? 'A' : 'B', other = site === 'A' ? 'B' : 'A';
     r.atkHist = r.atkHist || []; r.defHist = r.defHist || [];
     const type = pickType(ATK_TYPES[teamLevel(r, r.attackTeam)] || ATK_TYPES.normal, r.atkHist);
@@ -1384,9 +1405,25 @@ function teamPlan(r, now) {
       round: r.round, site, fake: other, type, phase: 'stage', execAt: now + rand(5000, 14000), alert: null, alertAt: 0, start: now,
       stageIdx: Math.floor(Math.random() * 2), go: false,
       def, stack: Math.random() < 0.5 ? 'A' : 'B', // 防守方這回合的打法（堆點的話堆哪邊）
+      defTeam: 1 - r.attackTeam, midHit: false, midSeen: new Map(), deadSeen: new Set(),
     };
+    // 中路連續被壓（壓力 ≥ 2）：70% 改成中路兩個人，從最近比較少被打的包點抽一個人（新手不會；堆點、點外回防照原本戰術）
+    const P = r.botPlan;
+    if (mp.v >= 2 && Math.random() < 0.7 && teamLevel(r, P.defTeam) !== 'easy' && P.def !== 'stack' && P.def !== 'retake') {
+      const nA = mp.hits.filter((h) => h === 'A').length, nB = mp.hits.filter((h) => h === 'B').length;
+      P.mid2 = { thin: nA < nB ? 'A' : nB < nA ? 'B' : Math.random() < 0.5 ? 'A' : 'B' };
+    }
+    r.stats?.midPlan?.(!!P.mid2, mp.v);
   }
   const plan = r.botPlan;
+  // 守方記錄：開打 30 秒內有隊友死在中路 → 中路被壓
+  if (!plan.midHit && now - plan.start < 30000) {
+    const map = MAP.get(r.rules.map);
+    for (const q of r.players.values()) if (q.team === plan.defTeam && !q.alive && !plan.deadSeen.has(q.id)) {
+      plan.deadSeen.add(q.id);
+      if (r.phase === 'live' && inMid(map, q.x, q.z)) plan.midHit = true;
+    }
+  }
   const hurry = r.phaseUntil - now < 45000 && (!r.bomb || r.bomb.state !== 'planted'); // 時間不多了：直接衝
   if (plan.phase === 'fake') {
     // 假打 7 秒：然後全隊轉去真正要打的包點，在那邊的集合點重新集合
@@ -1445,7 +1482,8 @@ function bombObjective(p, b, r, nav, now) {
     if (!attack) {
       // ---- 防守：標準 2-1-2／堆點／前壓／繞後／點外等回防 ----
       const S = plan.stack, O = S === 'A' ? 'B' : 'A';
-      b.role = (plan.def === 'stack' ? [S, O, 'mid', S, S] : ['A', 'B', 'mid', 'A', 'B'])[idx % 5];
+      const thick = plan.mid2 && (plan.mid2.thin === 'A' ? 'B' : 'A');
+      b.role = (plan.def === 'stack' ? [S, O, 'mid', S, S] : plan.mid2 ? [plan.mid2.thin, thick, 'mid', 'mid', thick] : ['A', 'B', 'mid', 'A', 'B'])[idx % 5];
       const pos = defPositions(nav);
       const pool = b.role === 'mid' ? pos.mid : pos.inside[b.role];
       b.holdPt = pool[Math.floor(Math.random() * pool.length)];
@@ -1471,7 +1509,7 @@ function bombObjective(p, b, r, nav, now) {
         b.forward = true; b.fwdPt = [f[0], f[1]]; b.fwdLook = f[2]; b.fwdUntil = now + rand(15000, 28000);
       }
       // 繞後：守中路的那個人等進攻方衝點，再從他們後面打
-      if (plan.def === 'flank' && b.role === 'mid') b.flank = { site: null, pt: null, reached: false };
+      if (plan.def === 'flank' && b.role === 'mid' && idx % 5 === 2) b.flank = { site: null, pt: null, reached: false }; // 中路兩個人時只有一個去繞後
     }
   }
   // 隊友在附近打起來了：先過去支援（拿炸彈的、正在埋拆的、繞後的不會去）
@@ -2081,6 +2119,11 @@ function teamSaw(r, team, q, now) {
   if (!r.botPlan) return;
   const list = (r.botPlan.seen ||= []);
   list.push({ x: q.x, z: q.z, t: now, team });
+  const P = r.botPlan;
+  if (team === P.defTeam && !P.midHit && now - P.start < 30000 && P.midSeen && inMid(MAP.get(r.rules.map), q.x, q.z)) {
+    P.midSeen.set(q.id, now);
+    if ([...P.midSeen.values()].filter((t) => now - t < 1500).length >= 2) P.midHit = true; // 同時看到 2 個以上
+  }
   while (list.length && now - list[0].t > 5000) list.shift();
 }
 // 防守方的情報：每個敵人最後在哪裡被看到（機器人看到、真人看到、交火都算），有沒有拿炸彈
