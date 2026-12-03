@@ -711,7 +711,7 @@ function think(p, r, now, dt, api) {
     if (t < need) continue;
     // 正在打的人優先（不要每一格都換成「最近的那個」，換一次反應時間就要重算，好幾個人在動時會一直換、一槍都不開）
     // 除非另一個人近很多，或剛剛打我的是他
-    const pri = dist * (q.id === b.target ? 0.6 : 1) - (b.hurtBy === q.id && now - (b.hurtAt || 0) < 1500 ? 5 : 0) - (b.xfTgt && b.xfTgt.id === q.id && now < b.xfTgt.until ? 100 : 0);
+    const pri = dist * (q.id === b.target ? 0.6 : 1) - (b.hurtBy === q.id && now - (b.hurtAt || 0) < 1500 ? 5 : 0);
     if (pri < bestPri) { bestPri = pri; bestD = dist; seen = q; seenPart = vis === 1; }
   }
 
@@ -832,17 +832,6 @@ function think(p, r, now, dt, api) {
   if (seen && b.state === 'engage' && W.mag && p.reloadUntil > now && ammo <= 0 && !r.z && !p.actKind && b.level !== 'easy' && now - (b.rlRetAt || 0) > 4000) {
     const cover = findCover(p, seen, nav);
     if (cover) { b.rlRetAt = now; b.state = 'retreat'; b.holdUntil = 0; setGoal(p, b, nav, cover[0], cover[1]); }
-  }
-  // 交叉火力：正在打 A，卻被看得到的 B 打中 → 退到擋得住 B 的掩體（最多每 4 秒一次）；找不到掩體就轉過去打 B
-  if (seen && b.state === 'engage' && b.hurtBy && b.hurtBy !== seen.id && now - (b.hurtAt || 0) < 250 && !r.z && !p.actKind && b.level !== 'easy' && now - (b.xfAt || 0) > 4000) {
-    const a = r.players.get(b.hurtBy);
-    if (a && a.alive && a.team !== p.team && canSee(p, a, map.boxes, r.smokes, now)) {
-      b.xfAt = now;
-      r.stats?.xfire?.(p);
-      const cover = findCover(p, a, nav);
-      if (cover) { b.state = 'retreat'; b.holdUntil = 0; setGoal(p, b, nav, cover[0], cover[1]); }
-      else b.xfTgt = { id: a.id, until: now + 1000 };
-    }
   }
   // 大地圖中路撤退中：看得到人也邊打邊往包點退（打一串、退一段）
   const falling = !!(b.fall && b.fall.round === r.round && b.holdPt && Math.hypot(p.x - b.holdPt[0], p.z - b.holdPt[1]) > 7);
