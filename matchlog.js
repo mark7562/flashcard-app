@@ -40,6 +40,7 @@ function create(r, h) {
   let shots = {}; // 這回合真人的開槍統計
   let roundKills = new Map(), roundDeaths = new Map();
   let lastPhase = null;
+  const aimed = new Map(); // `${真人}>${敵人}` → 這一段交火朝他開了幾槍（5 秒沒朝他開槍就重算）
   let pings = new Map(), pingAll = new Map(), pingAt = 0; // 真人 id → 每秒取一次的 ping
   const isH = h.isHuman || ((p) => !p.bot); // 測試時可以指定某個機器人當「真人」
   const humans = () => [...r.players.values()].filter(isH);
@@ -62,7 +63,7 @@ function create(r, h) {
   function tick(now) {
     if (r.phase !== lastPhase) {
       if (lastPhase === 'live') endRoundSummary();
-      if (r.phase === 'live') { pair.clear(); hits.length = 0; shots = {}; roundKills = new Map(); roundDeaths = new Map(); pings = new Map(); }
+      if (r.phase === 'live') { pair.clear(); aimed.clear(); hits.length = 0; shots = {}; roundKills = new Map(); roundDeaths = new Map(); pings = new Map(); }
       lastPhase = r.phase;
     }
     if (r.phase !== 'live' && r.mode !== 'tdm') return;
@@ -99,8 +100,16 @@ function create(r, h) {
       const st = shots[w.id] || (shots[w.id] = { shots: 0, hits: 0, head: 0, air: 0, airHits: 0, engShots: 0, engHits: 0, engHead: 0 });
       st.shots++; if (air) st.air++;
       // 交戰中：開槍那一刻畫面裡有看得到的敵人（朝煙裡、轉角預瞄、掃射空地不算）
-      const eng = [...r.players.values()].some((e) => e.alive && e.team !== p.team && seeFlags(p, e, now).sees);
+      // 同時算這一槍是朝誰開的：看得到、離準心最近（約 11 度內）的敵人
+      let eng = false, aimAt = null, bestA = 0.2;
+      for (const e of r.players.values()) {
+        if (!e.alive || e.team === p.team || !seeFlags(p, e, now).sees) continue;
+        eng = true;
+        const a = angDiff(p.yaw, yawTo(e.x - p.x, e.z - p.z));
+        if (a < bestA) { bestA = a; aimAt = e; }
+      }
       if (eng) st.engShots++;
+      if (aimAt) { const k = p.id + '>' + aimAt.id, s = aimed.get(k); if (!s || now - s.last > 5000) aimed.set(k, { n: 1, last: now }); else { s.n++; s.last = now; } }
       p._mlEng = eng;
       p._mlAir = air; p._mlShotAt = now;
       return;
@@ -175,6 +184,11 @@ function create(r, h) {
     ev.youState = humanView(you, now);
     ev.hits = hits.filter((x) => (x.by === k.id && x.to === v.id) || (x.by === v.id && x.to === k.id))
       .map((x) => ({ ms: x.t - now, by: x.by === you.id ? '你' : '它', head: x.head, dmg: x.dmg, w: x.w, hpBefore: x.hp }));
+    // 這段交火你朝對方開了幾槍、打中幾發（每一殺／每一死的命中率）
+    const am = aimed.get(you.id + '>' + other.id);
+    ev.yourShotsAtThem = am && now - am.last < 5000 ? am.n : 0;
+    ev.yourHitsOnThem = ev.hits.filter((x) => x.by === '你').length;
+    aimed.delete(you.id + '>' + other.id);
     ev.victimHpAtFirstHit = hits.find((x) => x.to === v.id)?.hp ?? null; // 5 秒內第一次被打中時還剩多少血
     // 死者附近的隊友：幾個、其中幾個看得到兇手
     const mates = [...r.players.values()].filter((q) => q.alive && q !== v && q.team === v.team && Math.hypot(q.x - v.x, q.z - v.z) < 30);
