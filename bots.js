@@ -768,6 +768,15 @@ function think(p, r, now, dt, api) {
     if (e) { b.smokeEdge = e; b.smokeEdgeAt = now; }
   }
   const smokeWatch = !seen && b.smokeEdge && now - (b.smokeEdgeAt || 0) < 300 ? b.smokeEdge : null;
+  // 隊伍記憶：隊友剛在那邊被打死，走到看得到那個點的地方時盯著那邊（新手不會）
+  if (!seen && WPN.isBombMode(r.mode) && b.level !== 'easy' && !b.noMem && b.state !== 'engage' && now >= (b.dWatchCheck || 0)) {
+    b.dWatchCheck = now + 250;
+    const d = dangerInSight(p, r, map, now);
+    if (d) { b.dWatch = d; b.dWatchAt = now; }
+  }
+  const dangerWatch = !seen && b.dWatch && now - (b.dWatchAt || 0) < 400 ? b.dWatch : null;
+  // 交火後的記憶：敵人躲起來之後，繼續盯著他最後出現的地方一陣子（老手 4 秒、普通 3 秒），不要馬上轉頭去做別的事
+  const fightWatch = !seen && b.fightSpot && now < (b.fightUntil || 0) ? b.fightSpot : null;
   // 撤退相關：手上的槍有子彈、沒在換彈；對方正朝我這邊看
   const armed = (p.ammoBy[p.weapon] || 0) > 0 && !(p.reloadUntil > now);
   const facingMe = (q) => Math.abs(angleDiff(q.yaw ?? 0, yawTo(p.x - q.x, p.z - q.z))) < 0.5;
@@ -784,7 +793,8 @@ function think(p, r, now, dt, api) {
       // 提前開火：剛聽到他在那邊動、或幾秒前才在那邊看到他 → 知道他會從那裡出來，一露頭就打（新手不會）
       const near5 = (pt) => pt && Math.hypot(seen.x - pt[0], seen.z - pt[1]) < 5;
       const expect = b.level !== 'easy' && !again && ((now - (b.heardAt || 0) < 3000 && near5(b.alert)) || (seen.id === b.lastTarget && now - b.lastSeenAt < 6000 && near5(b.lastSeen))
-        || (b.smokeEdge && now - (b.smokeEdgeAt || 0) < 1500 && near5([b.smokeEdge[0], b.smokeEdge[2]])));
+        || (b.smokeEdge && now - (b.smokeEdgeAt || 0) < 1500 && near5([b.smokeEdge[0], b.smokeEdge[2]]))
+        || (b.dWatch && now - (b.dWatchAt || 0) < 1500 && near5([b.dWatch.x, b.dWatch.z])));
       b.reactAt = now + (again ? rand(c.react[0], c.react[1]) * 0.25 : (rand(c.react[0], c.react[1]) + Math.min(bestD, REACT_FAR) * c.reactPerM) * preAim * (busy ? 0.55 : 1) * (expect ? 0.45 : 1) + turnNeed * (c.reactPerRad || 0)) * (r.z ? 0.7 : 1);
       if (!again) {
         // 轉身甩過去會稍微甩過頭（往轉的方向偏一點），再慢慢修回來
@@ -811,7 +821,10 @@ function think(p, r, now, dt, api) {
   } else if (b.state === 'engage') {
     b.target = 0;
     b.guard = null;
-    if (WPN.isBombMode(r.mode)) { b.state = 'obj'; b.path = null; b.alert = b.lastSeen; b.heardAt = now; } // 爆破模式：回到自己的任務，不追出去
+    if (WPN.isBombMode(r.mode)) {
+      b.state = 'obj'; b.path = null; b.alert = b.lastSeen; b.heardAt = now;
+      if (b.level !== 'easy' && !b.noMem) { b.fightSpot = b.lastSeen; b.fightUntil = now + (b.level === 'hard' ? 4000 : 3000); }
+    } // 爆破模式：回到自己的任務，不追出去
     else { b.state = 'search'; setGoal(p, b, nav, b.lastSeen[0], b.lastSeen[1]); }
   }
 
@@ -1149,8 +1162,10 @@ function think(p, r, now, dt, api) {
           const heard = !seen && !hurt && b.alert && now - (b.heardAt || 0) < 2500;
           // 聽到附近有槍聲：停下來預瞄那個方向（時間快不夠、要去埋拆彈時只放慢）
           const tight = r.phaseUntil - now < 20000 || (r.bomb?.state === 'planted' && (r.bomb.explodeAt || 0) - now < 15000);
-          if (heard) { lookYaw = yawTo(b.alert[0] - p.x, b.alert[1] - p.z); b.slowK = now < (b.alertHold || 0) && !tight ? 0.08 : 0.75; }
+          if (fightWatch && !hurt && !tight) { lookYaw = yawTo(fightWatch[0] - p.x, fightWatch[1] - p.z); b.slowK = 0.4; } // 剛交火的地方：慢慢走、槍口對著那邊
+          else if (heard) { lookYaw = yawTo(b.alert[0] - p.x, b.alert[1] - p.z); b.slowK = now < (b.alertHold || 0) && !tight ? 0.08 : 0.75; }
           else if (smokeWatch && !hurt) { lookYaw = yawTo(smokeWatch[0] - p.x, smokeWatch[2] - p.z); b.slowK = 0.75; } // 邊走邊盯著敵人的煙
+          else if (dangerWatch && !hurt) { lookYaw = yawTo(dangerWatch.x - p.x, dangerWatch.z - p.z); b.slowK = 0.75; } // 隊友剛在這條線上被打死：盯著兇手那邊
           else if (!hurt && !seen && !o.face) { const cy = clearLook(p, b, r, map, nav, now, dt, yawTo(mx, mz)); if (cy !== null) { lookYaw = cy; b.slowK = 0.75; } }
         } else {
           // 到位：盯著敵人會來的方向（視線長的那幾個角度輪流看），不要一直左右擺
@@ -1159,6 +1174,8 @@ function think(p, r, now, dt, api) {
           if (b.looksKey !== key) { b.looksKey = key; b.looks = pickLooks(p, map.boxes, base, 0.45); b.glanceAt = 0; }
           lookYaw = glance(b, now, b.looks);
           if (smokeWatch) { lookYaw = yawTo(smokeWatch[0] - p.x, smokeWatch[2] - p.z); lookPitch = Math.atan2(smokeWatch[1] - (p.y + 1.6), Math.hypot(smokeWatch[0] - p.x, smokeWatch[2] - p.z)); }
+          else if (dangerWatch) lookYaw = yawTo(dangerWatch.x - p.x, dangerWatch.z - p.z);
+          if (fightWatch) lookYaw = yawTo(fightWatch[0] - p.x, fightWatch[1] - p.z);
           if (b.alert && now - b.heardAt < 4000) lookYaw = yawTo(b.alert[0] - p.x, b.alert[1] - p.z);
           if (W.mag && !p.reloadUntil && ammo < W.mag) api.reload(p);
         }
@@ -2129,6 +2146,17 @@ function nadeBrain(p, b, r, now, api, seeing) {
       }
     }
   }
+  if (!pick && !seeing && plan?.danger && b.level !== 'easy' && !b.noMem) { // noMem：只有模擬用（沒有隊伍記憶的對照組）
+    // 隊友剛在這附近被遠距離打死（例如被狙）：走到同一個地方之前，往那條視線上丟煙擋住
+    const dg = plan.danger.find((s) => s.team === p.team && s.long && !s.smoked && now - s.t < 25000 && Math.hypot(s.vx - p.x, s.vz - p.z) < 18);
+    const sm = dg && want(['smoke']);
+    if (sm) {
+      const L = Math.hypot(dg.x - dg.vx, dg.z - dg.vz) || 1, k = Math.min(1, 12 / L);
+      const t = [dg.vx + (dg.x - dg.vx) * k, 0, dg.vz + (dg.z - dg.vz) * k];
+      const d = Math.hypot(t[0] - p.x, t[2] - p.z);
+      if (d > 5 && d < 32) { dg.smoked = true; pick = { slot: sm, target: t }; }
+    }
+  }
   if (!pick && !seeing && b.lastSeen && now - b.lastSeenAt > 700 && now - b.lastSeenAt < 4000) {
     // 敵人剛躲到掩體後面（現在看不到）、距離 8～25 公尺 → 往最後看到的位置丟手雷、火焰彈、震撼彈
     // 看得到敵人的時候專心開槍，不會在空地對槍時突然切投擲物
@@ -2265,8 +2293,9 @@ function threatened(p, b, r, now) {
   return now - (b.hurtAt || 0) < 2500 || dangerNear(r, p.team, p.x, p.z, 18, 2500, now);
 }
 // 伺服器通知：有人（包括真人）跟敵人交火、被打、陣亡 → 防守方知道那個包點有狀況
-function contact(r, a, v, now) {
+function contact(r, a, v, now, weapon) {
   if (!WPN.isBombMode(r.mode) || !r.botPlan) return;
+  if (v.hp <= 0 && a.team !== v.team) noteDanger(r, a, v, now, weapon);
   const enemy = a.team === r.attackTeam ? a : v.team === r.attackTeam ? v : null;
   if (!enemy) return;
   teamSaw(r, 1 - r.attackTeam, enemy, now);
@@ -2279,6 +2308,34 @@ function contact(r, a, v, now) {
     q.bot.alert = guessPos(q, a, 1.8); q.bot.heardAt = now; q.bot.mateHurtAt = now; // 隊友喊的是大概位置
     q.bot.alertHold = Math.max(q.bot.alertHold || 0, now + rand(1000, 2000));
   }
+}
+// 隊伍記憶：隊友在哪裡被打死、兇手大概在哪（像隊友死前喊的報點，不是精確位置）
+// 這回合剩下的時間都記得（40 秒內），經過那附近會盯著那邊；被遠距離狙掉的話，有煙就先丟煙擋住那條視線
+function noteDanger(r, a, v, now, weapon) {
+  const plan = r.botPlan, list = (plan.danger ||= []);
+  const d = Math.hypot(a.x - v.x, a.z - v.z), e = Math.max(2, d * 0.12);
+  const ang = Math.random() * Math.PI * 2, k = e * Math.sqrt(Math.random());
+  const x = a.x + Math.cos(ang) * k, z = a.z + Math.sin(ang) * k;
+  const snipe = ['sniper', 'dmr'].includes(weapon), long = d > 25 || snipe;
+  const old = list.find((s) => s.team === v.team && now - s.t < 40000 && Math.hypot(s.x - x, s.z - z) < 7);
+  if (old) { old.x = (old.x + x) / 2; old.z = (old.z + z) / 2; old.t = now; old.n++; old.long ||= long; old.vx = v.x; old.vz = v.z; return; }
+  list.push({ id: (plan.dangerN = (plan.dangerN || 0) + 1), team: v.team, x, z, y: a.y, vx: v.x, vz: v.z, t: now, n: 1, long, smoked: false });
+}
+// 現在看得到的危險點（最近的那個）：站的位置跟那個點之間沒有牆擋
+function dangerInSight(p, r, map, now) {
+  const list = r.botPlan?.danger;
+  if (!list) return null;
+  const eye = [p.x, p.y + 1.6, p.z];
+  let best = null, bd = 70;
+  for (const s of list) {
+    if (s.team !== p.team || now - s.t > 40000) continue;
+    const d = Math.hypot(s.x - p.x, s.z - p.z);
+    if (d < 4 || d >= bd) continue;
+    const pt = [s.x, s.y + 1.4, s.z];
+    if (segmentBlocked(eye, pt, map.boxes) || (r.smokes?.length && NADE.segSmoke(eye, pt, r.smokes, now))) continue;
+    best = s; bd = d;
+  }
+  return best;
 }
 function bombAlert(r, p, q, now) {
   if (WPN.isBombMode(r.mode)) teamSaw(r, p.team, q, now);

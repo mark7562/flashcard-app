@@ -1664,7 +1664,7 @@ function applyDamage(p, target, dmg, headshot, weapon, now, extra = {}) {
   send(target.ws, { t: 'damaged', hp: target.hp, from: p.id, fx: p.x, fz: p.z, ar: target.armor ? Math.round(target.armor.v) : undefined });
   if (p.team !== target.team) CHAT.onDamage(p, target, now);
   if (target.bot) BOT.damaged(target, p, now);
-  if (isB(r)) BOT.contact(r, p, target, now); // 防守方知道哪個包點在交火（真人打的也算）
+  if (isB(r)) BOT.contact(r, p, target, now, weapon); // 防守方知道哪個包點在交火（真人打的也算）
   if (target.hp > 0) return;
   if (isZ(r) && zKilled(r, p, target, now)) return; // 人類被殭屍打倒：變成殭屍，不算死
   target.alive = false;
