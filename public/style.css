@@ -1052,7 +1052,7 @@ body.dmgrep-on #radio { display: none; }
   font: 700 12px var(--zh); color: #fff; background: rgba(255, 255, 255, 0.08); border: 1px solid rgba(255, 255, 255, 0.18); cursor: pointer;
 }
 #pracBar button.on { color: #ffbe0b; border-color: rgba(255, 190, 11, 0.7); background: rgba(255, 190, 11, 0.12); }
-#pracBar button[data-pa="clear"] { grid-column: span 2; justify-content: center; color: #ff8fa3; }
+#pracBar button[data-pa="clear"] { grid-column: auto; justify-content: center; color: #ff8fa3; }
 #pracBar kbd { font: 700 10px ui-monospace, monospace; padding: 1px 4px; border-radius: 3px; background: rgba(255, 255, 255, 0.15); color: #cfd6ff; }
 body.touch #pracBar kbd { display: none; }
 #pracStats { margin-top: 7px; }
@@ -1091,3 +1091,5 @@ body.touch #pracStats .ps-sum { display: block; }
 .pfloat.miss { color: #9aa3b8; font-size: 12px; }
 .pfloat.ptag { font-size: 12px; padding: 1px 6px; border-radius: 6px; background: rgba(20, 24, 36, 0.6); }
 .pfloat.ptag.smoke { color: #d7dbe6; }
+.pfloat.ptag.see { color: #fff; background: rgba(230, 57, 70, 0.85); }
+.pfloat.ptag.see.part { background: rgba(230, 120, 57, 0.85); }

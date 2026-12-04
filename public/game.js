@@ -2046,7 +2046,7 @@ function updateMatchbar(now) {
   const pracOn = !!room.rules?.practice && !replay;
   if ($('pracBar').classList.contains('hidden') === pracOn) { $('pracBar').classList.toggle('hidden', !pracOn); if (pracOn) { updatePracBar(); renderPracStats(pracStatsLast); } }
   if (pracOn) updatePracFloats();
-  else if (pracFloats.length || pracTags.size) { for (const f of pracFloats) f.el.remove(); pracFloats.length = 0; for (const el of pracTags.values()) el.remove(); pracTags.clear(); }
+  else if (pracFloats.length || pracTags.size) { for (const f of pracFloats) f.el.remove(); pracFloats.length = 0; for (const t of pracTags.values()) t.el.remove(); pracTags.clear(); }
   const left = Math.max(0, roomDeadline - now);
   const sec = Math.ceil(left / 1000);
   $('mbTime').textContent = room.rules?.practice ? '練習' : `${Math.floor(sec / 60)}:${String(sec % 60).padStart(2, '0')}`;
@@ -3321,11 +3321,12 @@ function myStep(dt) {
   sfx('step', 0.07, 0.3);
 }
 // ---------- 練習場：放靶子、改靶子設定、成績板、打中時的傷害數字 ----------
-const PRAC_KEYS = { KeyT: 'place', KeyX: 'del', KeyN: 'move', KeyM: 'armor' };
-const prac = { move: false, armor: false };
+const PRAC_KEYS = { KeyT: 'place', KeyX: 'del', KeyN: 'move', KeyM: 'armor', KeyL: 'los' };
+const prac = { move: false, armor: false, los: false };
 let pracStatsLast = {};
 function pracDo(a) {
   if (!room?.rules?.practice || !me.alive) return;
+  if (a === 'los') { prac.los = !prac.los; updatePracBar(); toast(prac.los ? '視線檢查：開（靶子看得到你就標紅色）' : '視線檢查：關'); uiClick(); return; } // 只在自己畫面上算，不用問伺服器
   if (a === 'move') prac.move = !prac.move;
   if (a === 'armor') prac.armor = !prac.armor;
   updatePracBar();
@@ -3340,6 +3341,7 @@ function updatePracBar() {
   $('pbArmor').firstChild.textContent = prac.armor ? '有甲' : '沒甲';
   $('pbMove').classList.toggle('on', prac.move);
   $('pbArmor').classList.toggle('on', prac.armor);
+  $('pbLos').classList.toggle('on', prac.los);
 }
 for (const b of document.querySelectorAll('#pracBar [data-pa]')) {
   b.addEventListener('click', (e) => { e.stopPropagation(); pracDo(b.dataset.pa); if (!IS_TOUCH) lockPointer(); });
@@ -3396,28 +3398,45 @@ function pracNade(m) {
     toast(m.hit ? `${name}：${m.kind === 'molotov' ? '燒到' : '炸到'} ${m.hit} 個・共 ${m.dmg} 傷害${m.kills ? `・倒 ${m.kills} 個` : ''}` : `${name}：沒有${m.kind === 'molotov' ? '燒到' : '炸到'}靶子`);
   }
 }
-// 靶子頭上一直顯示的狀態（現在只有「被煙擋住」）
+// 靶子頭上一直顯示的狀態：「看得到你」（開了視線檢查才顯示）、「煙擋住」
+// 視線只看牆和煙，不管靶子面向哪裡（真的敵人隨時會轉頭）
 const pracTags = new Map();
+let pracTagAt = 0;
+function pracSight(g, smokes, now) {
+  const eye = [g.x, g.y + EYE, g.z];
+  const mine = [['頭', me.y + EYE], ['身體', me.y + 1.05], ['腳', me.y + 0.4]].map(([n, h]) => [n, [me.x, h, me.z]]);
+  const wallOk = mine.filter(([, t]) => !segBlocked(eye, t));
+  if (!wallOk.length) return null;
+  const seen = smokes.length ? wallOk.filter(([, t]) => !NADE.segSmoke(eye, t, smokes, now)) : wallOk;
+  if (!seen.length) return ['smoke', '煙擋住'];
+  if (!prac.los) return null;
+  if (seen.length === 3) return ['see', '看得到你'];
+  return ['see part', `看得到你的${seen.map(([n]) => n).join('、')}`];
+}
 function updatePracTags(now) {
-  const smokes = effects.smokeList(), seen = new Set();
-  if (smokes.length) {
-    const o = [camera.position.x, camera.position.y, camera.position.z];
-    for (const [id, r] of remotes) {
-      if (!r.alive || r.corpse || r.team === me.team) continue;
-      const g = r.group.position;
-      // 牆沒擋住、但煙擋住了 → 對方看不到你、你也看不到它
-      const pts = [1.6, 1.05, 0.4].map((h) => [g.x, g.y + h, g.z]).filter((t) => !segBlocked(o, t));
-      if (!pts.length || pts.some((t) => !NADE.segSmoke(o, t, smokes, now))) continue;
-      seen.add(id);
-      let el = pracTags.get(id);
-      if (!el) { el = document.createElement('div'); el.className = 'pfloat ptag smoke'; el.textContent = '煙擋住'; $('pracFloats').appendChild(el); pracTags.set(id, el); }
-      pfV.set(g.x, g.y + 2.3, g.z).project(camera);
-      const vis = pfV.z < 1 && Math.abs(pfV.x) < 1.1 && Math.abs(pfV.y) < 1.1;
-      el.style.display = vis ? '' : 'none';
-      if (vis) el.style.transform = `translate(${((pfV.x + 1) / 2) * innerWidth}px, ${((1 - pfV.y) / 2) * innerHeight}px) translate(-50%, -100%)`;
+  const smokes = effects.smokeList();
+  if (now - pracTagAt > 100) {
+    pracTagAt = now;
+    const keep = new Set();
+    if (smokes.length || prac.los) for (const [id, r] of remotes) {
+      if (!r.alive || r.corpse || r.team === me.team || !me.alive) continue;
+      const st = pracSight(r.group.position, smokes, now);
+      if (!st) continue;
+      keep.add(id);
+      let t = pracTags.get(id);
+      if (!t) { t = { el: document.createElement('div'), st: '' }; $('pracFloats').appendChild(t.el); pracTags.set(id, t); }
+      if (t.st !== st[1]) { t.st = st[1]; t.el.className = 'pfloat ptag ' + st[0]; t.el.textContent = st[1]; }
     }
+    for (const [id, t] of pracTags) if (!keep.has(id)) { t.el.remove(); pracTags.delete(id); }
   }
-  for (const [id, el] of pracTags) if (!seen.has(id)) { el.remove(); pracTags.delete(id); }
+  for (const [id, t] of pracTags) {
+    const g = remotes.get(id)?.group.position;
+    if (!g) continue;
+    pfV.set(g.x, g.y + 2.3, g.z).project(camera);
+    const vis = pfV.z < 1 && Math.abs(pfV.x) < 1.1 && Math.abs(pfV.y) < 1.1;
+    t.el.style.display = vis ? '' : 'none';
+    if (vis) t.el.style.transform = `translate(${((pfV.x + 1) / 2) * innerWidth}px, ${((1 - pfV.y) / 2) * innerHeight}px) translate(-50%, -100%)`;
+  }
 }
 function updatePracFloats() {
   const now = performance.now(), W = innerWidth, H = innerHeight;
