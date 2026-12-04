@@ -7,7 +7,7 @@ const MAPN = process.env.MAPN || 'metro', LV = process.env.LV || 'normal';
 const o = { A: 0, D: 0, armor: { atk: {}, def: {} }, kills: {}, heads: {}, byArmor: {} };
 // 依開打時穿的甲：回合數、活到回合結束、擊殺、再生甲實際回了多少
 const ba = (k) => o.byArmor[k] || (o.byArmor[k] = { n: 0, alive: 0, kills: 0, regen: 0 });
-const regenUsed = (q) => (q.armor && q.armor.kind === 'regen' ? 60 - q.armor.regenLeft : 0);
+const regenUsed = (q) => (q.armor && q.armor.kind === 'regen' ? (require(process.cwd() + '/public/weapons.js').ECON.armor.regen.cap) - q.armor.regenLeft : 0);
 // 依主武器（開打時手上最好的槍）：回合數、活到最後、用它殺的人、帶著它死掉、用它打出的傷害
 o.guns = {};
 const gs = (g) => o.guns[g] || (o.guns[g] = { n: 0, alive: 0, k: 0, d: 0, dmg: 0 });

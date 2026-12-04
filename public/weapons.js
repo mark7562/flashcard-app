@@ -314,7 +314,7 @@
     armor: {
       light: { id: 'light', name: '輕甲', short: '輕甲', icon: '🦺', max: 50, desc: '50 點護甲' },
       heavy: { id: 'heavy', name: '重甲', short: '重甲', icon: '🛡', max: 100, desc: '100 點護甲＋頭盔：爆頭也會擋（M4、FAMAS、手槍就打不出一槍爆頭）' },
-      regen: { id: 'regen', name: '再生護甲', short: '再生甲', icon: '💠', max: 60, desc: '60 點護甲（沒頭盔）；2.5 秒沒被打就回復，每秒 20 點（每回合最多回 60 點）', delay: 2500, rate: 20, cap: 60 },
+      regen: { id: 'regen', name: '再生護甲', short: '再生甲', icon: '💠', max: 30, desc: '30 點護盾（沒頭盔）：子彈先全部打在護盾上，扣完才扣血；2.5 秒沒被打就回復，每秒 20 點（每回合最多回 50 點）', delay: 2500, rate: 20, cap: 50 },
     },
     kit: { id: 'kit', name: '拆彈器', short: '拆彈器', icon: '✂', desc: '拆彈時間 6 秒 → 4 秒（只有防守方能買）', ms: 4000 },
   };

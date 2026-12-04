@@ -771,9 +771,12 @@ function compRoundEnd(r, winner, reason) {
 // ---- 護甲：身體受到的傷害，一部分轉給護甲（看武器的穿透 pen：穿透越高，護甲擋得越少） ----
 function armorAbsorb(p, dmg, head, now, w) {
   const a = p.armor;
-  if (!a || a.v <= 0 || dmg <= 0) return dmg;
+  if (!a || dmg <= 0) return dmg;
+  if (a.kind === 'regen') a.hitAt = now; // 再生甲：被打到（打頭也算）就重新計時
+  if (a.v <= 0) return dmg;
   if (head && a.kind !== 'heavy') return dmg; // 只有重甲有頭盔：爆頭也照比例擋
-  const take = Math.min(a.v, dmg * (1 - WPN.penOf(w)));
+  // 再生甲是一層護盾：先全部吃掉，扣完才扣血；其他甲照穿甲率減傷
+  const take = Math.min(a.v, a.kind === 'regen' ? dmg : dmg * (1 - WPN.penOf(w)));
   a.v -= take;
   a.hitAt = now;
   if (a.v <= 0.01) a.v = 0;
