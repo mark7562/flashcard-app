@@ -2568,7 +2568,6 @@ function gunScore2(p, r, w, mode) {
   if (kind === 'scope') s += long * 2 - 0.5;
   if (kind === 'close' || kind === 'smg') s += (0.5 - long) * 3;
   if (w === 'g3') s += (long - 0.5) * 1.5; // G3 遠距離幾乎不掉傷害：視線長的地圖比較吃香
-  if (w === 'carbine') s += (long - 0.5) * 2; // M4A1-S 遠距離點射最準：視線長的地圖（沙漠）比較常買
   if (!atk && (kind === 'scope' || kind === 'lmg')) s += 1; // 防守方架點：狙擊、機槍比較好用
   if (atk && kind === 'lmg') s -= 1; // 進攻方要一直移動：機槍太慢
   // 隊友已經拿了什麼

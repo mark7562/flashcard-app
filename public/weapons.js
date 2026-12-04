@@ -52,7 +52,7 @@
     },
     dmr: {
       id: 'dmr', slot: 'primary', name: 'M110 半自動狙擊', short: 'M110', icon: '🎯',
-      mag: 7, fireMs: 340, reloadMs: 2400, reloadEmptyMs: 2900, body: 55, head: 125, speed: 0.93,
+      mag: 7, fireMs: 340, reloadMs: 2400, reloadEmptyMs: 2900, body: 63, head: 125, speed: 0.93,
       spread: [0.0008, 0.05, 0.1], recoil: 0.4, kick: 0.035, hipCone: 0.1,
       pen: 0.8,
       ads: { zoom: 2.5, ms: 250, spread: 1, speed: 0.6, scope: 'dmr' },
@@ -304,7 +304,7 @@
     buyMs: 15000, // 開打後還能買幾秒（要待在出生區）
     price: {
       pistol: 0, tt33: 0, mpistol: 500, revolver: 500, deagle: 700,
-      sawedoff: 1000, mac10: 1050, shotgun: 1100, smg: 1200, aks: 1800, autoshotgun: 1500, burst: 2000, p90: 2350, ak: 2700, carbine: 2900, rifle: 3000, g3: 3300, dmr: 3800, sniper: 4700, lmg: 4500,
+      sawedoff: 1000, mac10: 1050, shotgun: 1100, smg: 1200, aks: 1800, autoshotgun: 1500, burst: 2000, p90: 2350, ak: 2700, carbine: 2900, rifle: 3000, g3: 3300, dmr: 3800, sniper: 4700, lmg: 3300,
       flash: 200, smoke: 300, frag: 300, stun: 300, molotov: 500,
       light: 600, heavy: 1100, regen: 900, kit: 400,
     },
