@@ -2146,17 +2146,6 @@ function nadeBrain(p, b, r, now, api, seeing) {
       }
     }
   }
-  if (!pick && !seeing && plan?.danger && b.level !== 'easy' && !b.noMem) { // noMem：只有模擬用（沒有隊伍記憶的對照組）
-    // 隊友剛在這附近被遠距離打死（例如被狙）：走到同一個地方之前，往那條視線上丟煙擋住
-    const dg = plan.danger.find((s) => s.team === p.team && s.long && !s.smoked && now - s.t < 25000 && Math.hypot(s.vx - p.x, s.vz - p.z) < 18);
-    const sm = dg && want(['smoke']);
-    if (sm) {
-      const L = Math.hypot(dg.x - dg.vx, dg.z - dg.vz) || 1, k = Math.min(1, 12 / L);
-      const t = [dg.vx + (dg.x - dg.vx) * k, 0, dg.vz + (dg.z - dg.vz) * k];
-      const d = Math.hypot(t[0] - p.x, t[2] - p.z);
-      if (d > 5 && d < 32) { dg.smoked = true; pick = { slot: sm, target: t }; r.stats?.dangerSmoke?.(); }
-    }
-  }
   if (!pick && !seeing && b.lastSeen && now - b.lastSeenAt > 700 && now - b.lastSeenAt < 4000) {
     // 敵人剛躲到掩體後面（現在看不到）、距離 8～25 公尺 → 往最後看到的位置丟手雷、火焰彈、震撼彈
     // 看得到敵人的時候專心開槍，不會在空地對槍時突然切投擲物
@@ -2310,7 +2299,7 @@ function contact(r, a, v, now, weapon) {
   }
 }
 // 隊伍記憶：隊友在哪裡被打死、兇手大概在哪（像隊友死前喊的報點，不是精確位置）
-// 這回合剩下的時間都記得（40 秒內），經過那附近會盯著那邊；被遠距離狙掉的話，有煙就先丟煙擋住那條視線
+// 這回合剩下的時間都記得（40 秒內），經過那附近會盯著那邊、從那裡出來的人反應比較快
 function noteDanger(r, a, v, now, weapon) {
   const plan = r.botPlan, list = (plan.danger ||= []);
   const d = Math.hypot(a.x - v.x, a.z - v.z), e = Math.max(2, d * 0.12);
@@ -2319,7 +2308,7 @@ function noteDanger(r, a, v, now, weapon) {
   const snipe = ['sniper', 'dmr'].includes(weapon), long = d > 25 || snipe;
   const old = list.find((s) => s.team === v.team && now - s.t < 40000 && Math.hypot(s.x - x, s.z - z) < 7);
   if (old) { old.x = (old.x + x) / 2; old.z = (old.z + z) / 2; old.t = now; old.n++; old.long ||= long; old.vx = v.x; old.vz = v.z; return; }
-  list.push({ id: (plan.dangerN = (plan.dangerN || 0) + 1), team: v.team, x, z, y: a.y, vx: v.x, vz: v.z, t: now, n: 1, long, smoked: false });
+  list.push({ id: (plan.dangerN = (plan.dangerN || 0) + 1), team: v.team, x, z, y: a.y, vx: v.x, vz: v.z, t: now, n: 1, long });
 }
 // 現在看得到的危險點（最近的那個）：站的位置跟那個點之間沒有牆擋
 function dangerInSight(p, r, map, now) {
