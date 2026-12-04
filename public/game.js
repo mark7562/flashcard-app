@@ -1582,7 +1582,65 @@ function rebuy() {
   }
   uiClick();
 }
-$('bmClose').addEventListener('click', (e) => { e.stopPropagation(); closeBuy(); });
+$('bmClose').addEventListener('click', (e) => { e.stopPropagation(); if (gunOpen) closeGuns(); else closeBuy(); });
+// ---------- 練習場：換槍面板（借商店的畫面，全部免費，點一下直接拿到手上，面板不關可以連續換） ----------
+let gunOpen = false;
+const GUN_COLS = () => [...SHOP_COLS.filter(([t]) => t !== '裝備'), ['近戰', WPN.CHOICES.melee, '#ff9f6b']];
+const GUN_HINT = () => `點一下直接換到手上（子彈全滿、不會回出生點）・面板開著可以一直換${IS_TOUCH ? '' : ' · Q 或 ✕ 關閉'}`;
+function openGuns() {
+  if (!room?.rules?.practice || !me.alive || buyOpen) return;
+  gunOpen = true;
+  document.body.classList.add('buying');
+  firing = false;
+  if (document.pointerLockElement) document.exitPointerLock();
+  $('buyMenu').classList.add('gun');
+  $('buyMenu').querySelector('.bm-title').textContent = '換槍';
+  $('bmInfo').textContent = GUN_HINT();
+  renderGuns();
+  $('buyMenu').classList.remove('hidden');
+  uiClick();
+}
+function closeGuns(relock = true) {
+  if (!gunOpen) return;
+  gunOpen = false;
+  document.body.classList.remove('buying');
+  $('buyMenu').classList.add('hidden');
+  $('buyMenu').classList.remove('gun');
+  $('buyMenu').querySelector('.bm-title').textContent = '商店';
+  if (relock && playing && !IS_TOUCH && $('results').classList.contains('hidden')) lockPointer();
+}
+function takeGun(id) {
+  if (!room?.rules?.practice || !me.alive) return;
+  send({ t: 'prac', a: 'gun', w: id });
+  uiClick();
+}
+function renderGuns() {
+  if (!gunOpen) return;
+  const cols = $('bmCols');
+  cols.replaceChildren();
+  $('bmTeam').replaceChildren();
+  const held = me.kit[me.weapon];
+  for (const [title, ids, color] of GUN_COLS()) {
+    const col = document.createElement('div');
+    col.className = 'bm-col';
+    const h = document.createElement('h5'); h.textContent = title; col.append(h);
+    for (const id of ids) {
+      const info = WEAPONS[id];
+      if (!info) continue;
+      const el = document.createElement('div');
+      el.className = 'bm-card' + (id === held ? ' own' : '');
+      el.style.setProperty('--cc', color);
+      el.innerHTML = '<span class="n"></span><span class="p"></span>';
+      el.querySelector('.n').textContent = `${info.icon || ''} ${info.short && info.short.length < info.name.length && info.name.length > 5 ? info.short : info.name}`;
+      el.querySelector('.p').textContent = id === held ? '手上' : Object.values(me.kit).includes(id) ? '身上' : '';
+      el.addEventListener('pointerenter', () => { $('bmInfo').innerHTML = `<b>${info.name}</b>${info.desc ? ' · ' + info.desc : ''}`; });
+      el.addEventListener('pointerleave', () => { $('bmInfo').textContent = GUN_HINT(); });
+      el.addEventListener('click', () => takeGun(id));
+      col.append(el);
+    }
+    cols.append(col);
+  }
+}
 $('bmRebuy').addEventListener('click', (e) => { e.stopPropagation(); rebuy(); });
 // 收入明細：左下角一行一行跳出來
 function cashLine(text, cls = '') {
@@ -1829,6 +1887,7 @@ function updatePickPrompt() {
 function keyLabel(a) { const c = settings.keys[a] || ''; return c.replace(/^Key/, '').replace(/^Digit/, ''); }
 function doPick() {
   if (!pickTarget) return false;
+  if (typeof pickTarget === 'string' && pickTarget.startsWith('bench:')) { takeGun(pickTarget.slice(6)); return true; }
   send({ t: 'pick', id: pickTarget });
   return true;
 }
@@ -2052,7 +2111,8 @@ function updateMatchbar(now) {
   if (!room || room.state !== 'playing') return;
   const pracOn = !!room.rules?.practice && !replay;
   if ($('pracBar').classList.contains('hidden') === pracOn) { $('pracBar').classList.toggle('hidden', !pracOn); if (pracOn) { updatePracBar(); renderPracStats(pracStatsLast); } }
-  if (pracOn) updatePracFloats();
+  if (gunOpen && (!pracOn || !me.alive)) closeGuns(false);
+  if (pracOn) { updatePracFloats(); updateBenchPrompt(); }
   else if (pracFloats.length || pracTags.size) { for (const f of pracFloats) f.el.remove(); pracFloats.length = 0; for (const t of pracTags.values()) t.el.remove(); pracTags.clear(); }
   const left = Math.max(0, roomDeadline - now);
   const sec = Math.ceil(left / 1000);
@@ -2151,6 +2211,8 @@ function handle(m) {
       break;
     case 'kit':
       applyKit(m.kit);
+      if (m.w && m.w !== me.weapon && me.kit[m.w]) { me.weapon = m.w; showWeapon(me.id, heldId()); updateAmmo(); } // 練習場換槍：直接拿新的那把
+      if (gunOpen) renderGuns();
       break;
     // ---------- 爆破競賽 ----------
     case 'inv':
@@ -2699,8 +2761,8 @@ function lockPointer() {
 document.addEventListener('pointerlockchange', () => {
   if (IS_TOUCH || !playing) return;
   const locked = document.pointerLockElement === canvas;
-  if (locked) { $('paused').classList.add('hidden'); $('settings').classList.add('hidden'); if (buyOpen) closeBuy(false); }
-  else if (!reconn && !buyOpen && $('settings').classList.contains('hidden') && $('results').classList.contains('hidden') && !replay && room?.state !== 'results') {
+  if (locked) { $('paused').classList.add('hidden'); $('settings').classList.add('hidden'); if (buyOpen) closeBuy(false); if (gunOpen) closeGuns(false); }
+  else if (!reconn && !buyOpen && !gunOpen && $('settings').classList.contains('hidden') && $('results').classList.contains('hidden') && !replay && room?.state !== 'results') {
     $('pauseHint').textContent = '遊戲仍在進行，其他人還能打你！';
     $('paused').classList.remove('hidden');
   }
@@ -3328,12 +3390,13 @@ function myStep(dt) {
   sfx('step', 0.07, 0.3);
 }
 // ---------- 練習場：放靶子、改靶子設定、成績板、打中時的傷害數字 ----------
-const PRAC_KEYS = { KeyT: 'place', KeyX: 'del', KeyN: 'move', KeyM: 'armor', KeyL: 'los', KeyC: 'clear', KeyP: 'reset' };
+const PRAC_KEYS = { KeyT: 'place', KeyX: 'del', KeyN: 'move', KeyM: 'armor', KeyL: 'los', KeyC: 'clear', KeyP: 'reset', KeyQ: 'guns' };
 const prac = { move: false, armor: false, los: false };
 let pracStatsLast = {};
 function pracDo(a) {
   if (!room?.rules?.practice || !me.alive) return;
   if (a === 'los') { prac.los = !prac.los; updatePracBar(); toast(prac.los ? '視線檢查：開（靶子看得到你就標紅色）' : '視線檢查：關'); uiClick(); return; } // 只在自己畫面上算，不用問伺服器
+  if (a === 'guns') { if (gunOpen) closeGuns(); else openGuns(); return; }
   if (a === 'reset') { send({ t: 'prac', a: 'reset' }); toast('成績歸零'); uiClick(); return; }
   if (a === 'move') prac.move = !prac.move;
   if (a === 'armor') prac.armor = !prac.armor;
@@ -3352,7 +3415,7 @@ function updatePracBar() {
   $('pbLos').classList.toggle('on', prac.los);
 }
 for (const b of document.querySelectorAll('#pracBar [data-pa]')) {
-  b.addEventListener('click', (e) => { e.stopPropagation(); pracDo(b.dataset.pa); if (!IS_TOUCH) lockPointer(); });
+  b.addEventListener('click', (e) => { e.stopPropagation(); pracDo(b.dataset.pa); if (!IS_TOUCH && !gunOpen) lockPointer(); });
 }
 function renderPracStats(s) {
   pracStatsLast = s || {};
@@ -3460,10 +3523,94 @@ function updatePracFloats() {
     f.el.style.opacity = String(Math.min(1, (life - age) / 0.5));
   }
 }
+// ---------- 練習場：槍械台（出生點前面的一面槍架，準心對準按 E 拿起來） ----------
+const BENCH_IDS = () => [...WPN.CHOICES.primary, ...WPN.CHOICES.secondary, ...WPN.CHOICES.throw1, ...WPN.CHOICES.melee];
+const BENCH_REACH = 4.5;
+let bench = null;
+function benchSign() {
+  const c = document.createElement('canvas'); c.width = 512; c.height = 64;
+  const x = c.getContext('2d');
+  x.fillStyle = '#140c2c'; x.fillRect(0, 0, 512, 64);
+  x.fillStyle = '#ffbe0b'; x.font = '700 34px sans-serif'; x.textAlign = 'center'; x.textBaseline = 'middle';
+  x.fillText(IS_TOUCH ? '槍械台・準心對準按「拿起」' : '槍械台・準心對準按 E 拿起', 256, 34);
+  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace;
+  return t;
+}
+function syncBench() {
+  const b = playing && !replay && room?.rules?.practice ? room.bench : null;
+  const key = b ? `${b.x},${b.y},${b.z},${b.yaw}` : '';
+  if ((bench?.key || '') === key) return;
+  if (bench) { scene.remove(bench.group); bench = null; }
+  if (!b) return;
+  const g = new THREE.Group();
+  g.position.set(b.x, b.y, b.z);
+  g.rotation.y = b.yaw;
+  const ids = BENCH_IDS(), COLS = 6, CW = 0.6, RH = 0.36, rows = Math.ceil(ids.length / COLS);
+  const W = COLS * CW + 0.2, H = rows * RH + 0.2, BOT = 0.45;
+  const boardMat = new THREE.MeshStandardMaterial({ color: 0x8a8fa8, roughness: 0.9 });
+  const trimMat = new THREE.MeshStandardMaterial({ color: 0xff4fd8, emissive: 0x6a1a5a });
+  const board = new THREE.Mesh(new THREE.BoxGeometry(W, H, 0.08), boardMat);
+  board.position.set(0, BOT + H / 2, 0);
+  const trim = new THREE.Mesh(new THREE.BoxGeometry(W + 0.06, 0.05, 0.1), trimMat);
+  trim.position.set(0, BOT + H + 0.03, 0);
+  const sign = new THREE.Mesh(new THREE.PlaneGeometry(W * 0.7, W * 0.7 / 8), new THREE.MeshBasicMaterial({ map: benchSign() }));
+  sign.position.set(0, BOT + H + 0.3, 0.05);
+  g.add(board, trim, sign);
+  for (const sx of [-W / 2 + 0.1, W / 2 - 0.1]) { const leg = new THREE.Mesh(new THREE.BoxGeometry(0.08, BOT, 0.3), boardMat); leg.position.set(sx, BOT / 2, 0); g.add(leg); }
+  const cells = [];
+  ids.forEach((id, i) => {
+    const row = Math.floor(i / COLS), col = i % COLS;
+    const cx = -W / 2 + 0.1 + CW * (col + 0.5), cy = BOT + H - 0.1 - RH * (row + 0.5);
+    const inner = makeDropModel(id);
+    inner.rotation.x = Math.PI / 2; // 地上躺平的模型：先轉成側面朝玩家
+    const m = new THREE.Group();
+    m.add(inner);
+    m.rotation.z = -Math.PI / 2; // 再轉成槍管橫放、握把朝下
+    const sz = new THREE.Box3().setFromObject(m).getSize(new THREE.Vector3());
+    m.scale.multiplyScalar(Math.min(1.6, (CW - 0.06) / Math.max(sz.x, 0.01), (RH - 0.06) / Math.max(sz.y, 0.01)));
+    m.position.set(cx, cy, 0.1);
+    g.add(m);
+    cells.push({ id, local: new THREE.Vector3(cx, cy, 0.1), world: new THREE.Vector3() });
+  });
+  scene.add(g);
+  g.updateMatrixWorld(true);
+  for (const c of cells) c.world.copy(c.local).applyMatrix4(g.matrixWorld);
+  bench = { key, group: g, cells, layout: { x0: -W / 2 + 0.1, y0: BOT + H - 0.1, cw: CW, rh: RH, cols: COLS } };
+}
+// 準心對著槍架上的哪一格（4.5 公尺內）：射線打到板子的平面，看落在哪一格
+const benchO = new THREE.Vector3(), benchP = new THREE.Vector3();
+function benchAim() {
+  if (!bench || !me.alive) return null;
+  camera.getWorldDirection(camDir);
+  bench.group.worldToLocal(benchO.copy(camera.position));
+  bench.group.worldToLocal(benchP.copy(camera.position).add(camDir));
+  const dz = benchP.z - benchO.z;
+  if (benchO.z <= 0.1 || dz >= -1e-4) return null; // 站在板子背面、或沒有朝板子看
+  const t = (0.1 - benchO.z) / dz;
+  if (t > BENCH_REACH) return null;
+  const x = benchO.x + (benchP.x - benchO.x) * t, y = benchO.y + (benchP.y - benchO.y) * t;
+  const L = bench.layout, col = Math.floor((x - L.x0) / L.cw), row = Math.floor((L.y0 - y) / L.rh);
+  if (col < 0 || col >= L.cols || row < 0) return null;
+  return bench.cells[row * L.cols + col]?.id || null;
+}
+function updateBenchPrompt() {
+  const el = $('pickPrompt');
+  const id = gunOpen ? null : benchAim();
+  pickTarget = id ? 'bench:' + id : null;
+  if (!id) { if (benchPromptOn) { el.classList.add('hidden'); $('btnPick').classList.add('hidden'); benchPromptOn = false; } return; }
+  const info = WEAPONS[id], key = IS_TOUCH ? '' : `[${keyLabel('use')}] `;
+  const html = me.kit[me.weapon] === id ? `${info.icon || ''} ${info.name}（手上這把）` : `${key}拿起 ${info.icon || ''} ${info.name}`;
+  if (el.innerHTML !== html) el.innerHTML = html;
+  el.classList.remove('no', 'hidden');
+  $('btnPick').classList.toggle('hidden', !IS_TOUCH);
+  benchPromptOn = true;
+}
+let benchPromptOn = false;
 function frame() {
   requestAnimationFrame(frame);
   const dt = Math.min(0.05, clock.getDelta());
   const now = performance.now();
+  syncBench();
   if (replay) {
     updateReplay(dt, now);
     updateCorpses(now);

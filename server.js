@@ -205,7 +205,7 @@ function roomState(r) {
   return {
     code: r.code, name: r.name, hostId: r.hostId, mode: r.mode, rules: r.rules, state: r.state,
     locked: !!r.password, log: !!r.logOn, score: r.score, roundWins: r.roundWins, round: r.round, phase: r.phase, timeLeft, ready,
-    attackTeam: r.attackTeam, bomb: isB(r) ? bombSummary(r) : null,
+    attackTeam: r.attackTeam, bomb: isB(r) ? bombSummary(r) : null, bench: r.rules.practice ? r.pracBench || null : undefined,
     buyLeft: isComp(r) && r.state === 'playing' ? (r.phase === 'freeze' ? Math.max(0, r.phaseUntil - now) + ECON.buyMs : r.phase === 'live' ? Math.max(0, r.buyUntil - now) : 0) : 0,
     z: isZ(r) && r.z ? { infectIn: r.z.started ? 0 : Math.max(0, r.z.infectAt - now), started: r.z.started, heroOn: r.z.heroOn } : null,
     players: [...r.players.values()].map((p) => ({
@@ -334,6 +334,20 @@ const PRACTICE_MAX = 10; // 練習場最多幾個靶子
 function practiceSetup(r) {
   for (const q of [...r.players.values()]) { if (q.bot) r.players.delete(q.id); else { q.team = 0; q.prac = null; } }
   r.pracN = 0;
+  r.pracSpawn = null; r.pracBench = null;
+}
+// 練習場的槍械台：第一次出生時放在面前 3 公尺（前面擋住就換個方向），之後都在同一個點重生，槍械台就在旁邊
+function pracBenchSetup(r, s) {
+  const base = Math.atan2(s[0], s[2]); // 跟 spawnAt 一樣：面向場地中央
+  for (const k of [0, 0.5, -0.5, 1, -1, 1.5, -1.5, 2]) {
+    const yaw = base + k * Math.PI / 2;
+    const fx = -Math.sin(yaw), fz = -Math.cos(yaw), px = -fz, pz = fx;
+    const cx = s[0] + fx * 3, cz = s[2] + fz * 3;
+    let ok = true;
+    for (const t of [-1.7, -0.85, 0, 0.85, 1.7]) for (const dd of [0, -1, -2]) if (!freeSpot(r, cx + px * t + fx * dd, s[1], cz + pz * t + fz * dd)) ok = false;
+    if (ok) { r.pracBench = { x: +cx.toFixed(2), y: s[1], z: +cz.toFixed(2), yaw: +yaw.toFixed(3) }; return; }
+  }
+  r.pracBench = null;
 }
 const pracTargets = (r) => [...r.players.values()].filter((q) => q.bot?.dummy);
 // 準心正對著的靶子（被牆擋住的不算）
@@ -364,6 +378,25 @@ function handlePractice(p, msg) {
   const o = eyeOrigin(p, msg), d = aimDir(msg);
   const move = !!msg.move, armor = !!msg.armor;
   const err = (m) => send(p.ws, { t: 'error', msg: m });
+  if (msg.a === 'gun') {
+    // 換槍面板／槍械台：直接把這把放進對應的欄位、拿到手上（子彈全滿，不會回出生點）
+    const w = String(msg.w || ''), W = WEAPONS[w];
+    if (!W) return;
+    let slot = W.nade ? null : ['primary', 'secondary', 'melee'].find((s) => WPN.CHOICES[s].includes(w));
+    if (W.nade) {
+      if (p.loadout.throw1 === w) slot = 'throw1';
+      else if (p.loadout.throw2 === w) slot = 'throw2';
+      else { p.loadout.throw2 = p.loadout.throw1; p.loadout.throw1 = w; slot = 'throw1'; } // 新的放第一格，原本第一格那顆往後擠
+    }
+    if (!slot) return;
+    p.loadout[slot] = w;
+    p.kitPick = { ...p.loadout }; // 死掉重生也是這套
+    resetKit(p);
+    p.weapon = slot;
+    p.switchUntil = Date.now() + SWITCH_MS;
+    send(p.ws, { t: 'kit', kit: p.loadout, w: slot });
+    return;
+  }
   if (msg.a === 'place') {
     if (!d) return;
     if (pracTargets(r).length >= PRACTICE_MAX) return err(`靶子最多 ${PRACTICE_MAX} 個，先刪掉一些`);
@@ -433,6 +466,7 @@ function startRound(r, first = false) {
   if (isComp(r)) compRoundStart(r, swap);
   for (const p of r.players.values()) {
     if (isZ(r)) { const list = zHumanSpawns(r); spawnAt(p, list[idx[0]++ % list.length], 0); zSend(p); continue; }
+    if (r.rules.practice && !p.bot) { spawn(p); continue; } // 練習場：固定的出生點，旁邊是槍械台
     const sd = sideOf(r, p.team);
     const list = mapOf(r).teamSpawns[sd];
     spawnAt(p, list[idx[sd]++ % list.length], 0);
@@ -1228,6 +1262,11 @@ function pickSpawn(p) {
 }
 function spawn(p) {
   if (p.bot?.pracPt) return pracSpawn(p); // 練習場的靶子：在原本放的位置站起來
+  if (p.room?.rules.practice && !p.bot) {
+    const r = p.room;
+    if (!r.pracSpawn) { r.pracSpawn = pickSpawn(p); pracBenchSetup(r, r.pracSpawn); syncRoom(r); }
+    return spawnAt(p, r.pracSpawn, 0);
+  }
   spawnAt(p, pickSpawn(p), SPAWN_PROTECT_MS);
 }
 function spawnAt(p, s, protect) {

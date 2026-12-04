@@ -1093,3 +1093,6 @@ body.touch #pracStats .ps-sum { display: block; }
 .pfloat.ptag.smoke { color: #d7dbe6; }
 .pfloat.ptag.see { color: #fff; background: rgba(230, 57, 70, 0.85); }
 .pfloat.ptag.see.part { background: rgba(230, 120, 57, 0.85); }
+
+/* 練習場換槍面板（借商店的畫面） */
+#buyMenu.gun #bmMoney, #buyMenu.gun #bmTime, #buyMenu.gun #bmReq, #buyMenu.gun #bmRebuy, #buyMenu.gun #bmTeam { display: none; }
