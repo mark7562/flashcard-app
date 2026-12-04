@@ -1494,7 +1494,7 @@ function itemLine(id) {
   else if (info.desc) parts.push(info.desc);
   return parts.join(' · ');
 }
-const BUY_HINT = () => `點一下購買 · 這回合買的可以按「↩ 賣回」原價退 · 按「🙏」可以請隊友幫買${IS_TOUCH ? '' : ` · ${keyLabel('kit')} 關閉`}`;
+const BUY_HINT = () => `點一下購買 · 這回合買的可以${IS_TOUCH ? '' : '按右鍵或'}按「↩ 賣回」原價退 · 按「🙏」可以請隊友幫買${IS_TOUCH ? '' : ` · ${keyLabel('kit')} 關閉`}`;
 function renderBuy() {
   if (!buyOpen) return;
   $('bmMoney').textContent = fmt$(me.money);
@@ -1518,7 +1518,7 @@ function renderBuy() {
         const sell = document.createElement('button');
         sell.className = 'ask sell';
         sell.textContent = '↩ 賣回';
-        sell.title = '原價退回（別人幫你買的會退給他）';
+        sell.title = '原價退回（別人幫你買的會退給他）・也可以對著卡片按右鍵';
         sell.addEventListener('click', (e) => { e.stopPropagation(); send({ t: 'sell', w: id }); uiClick(); });
         el.append(sell);
       }
@@ -1530,10 +1530,17 @@ function renderBuy() {
         ask.addEventListener('click', (e) => { e.stopPropagation(); askFor(myReq === id ? null : id); });
         el.append(ask);
       }
+      // 右鍵：退掉這一樣（規則跟「↩ 賣回」一樣，不能退的由伺服器說原因）
+      el.addEventListener('contextmenu', (e) => {
+        e.preventDefault(); e.stopPropagation();
+        if (!st.own) { toast('還沒買這個'); return; }
+        if (!me.sb?.includes(id)) { toast('這個不是這回合買的，不能賣'); return; }
+        send({ t: 'sell', w: id }); uiClick();
+      });
       el.addEventListener('pointerenter', () => { $('bmInfo').innerHTML = st.why ? `<b>${info.name}</b> · ${st.why}` : itemLine(id); });
       el.addEventListener('pointerleave', () => { $('bmInfo').textContent = BUY_HINT(); });
       el.addEventListener('click', () => {
-        if (st.own && me.sb?.includes(id)) { toast('不想要的話按「↩ 賣回」可以原價退'); return; }
+        if (st.own && me.sb?.includes(id)) { toast(IS_TOUCH ? '不想要的話按「↩ 賣回」可以原價退' : '不想要的話按右鍵（或「↩ 賣回」）可以原價退'); return; }
         if (st.own || st.no) { if (st.why) toast(st.why); return; }
         if (st.poor) { toast('錢不夠，可以按 🙏 請隊友幫忙買'); return; }
         sendBuy(id);
