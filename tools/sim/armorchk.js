@@ -4,17 +4,25 @@ let fake = 1e12; Date.now = () => fake; process.env.PORT = 0;
 const ol = console.log; console.log = () => {};
 const S = require(process.cwd() + '/server.js');
 const MAPN = process.env.MAPN || 'metro', LV = process.env.LV || 'normal';
-const o = { A: 0, D: 0, armor: { atk: {}, def: {} }, kills: {}, heads: {} };
+const o = { A: 0, D: 0, armor: { atk: {}, def: {} }, kills: {}, heads: {}, byArmor: {} };
+// 依開打時穿的甲：回合數、活到回合結束、擊殺、再生甲實際回了多少
+const ba = (k) => o.byArmor[k] || (o.byArmor[k] = { n: 0, alive: 0, kills: 0, regen: 0 });
+const regenUsed = (q) => (q.armor && q.armor.kind === 'regen' ? 60 - q.armor.regenLeft : 0);
 const inc = (m, k, n = 1) => { m[k] = (m[k] || 0) + n; };
 for (let g = 0; g < +(process.argv[2] || 4); g++) {
   const r = S.simRoom('comp', MAPN, LV, LV, 5, {}); S.startMatch(r);
-  r.stats = { kill(p, t, head) { const w = p.loadout?.[p.weapon] || '?'; inc(o.kills, (p.team === r.attackTeam ? 'atk:' : 'def:') + w); if (head) inc(o.heads, w); } };
+  r.stats = { kill(p, t, head) { const w = p.loadout?.[p.weapon] || '?'; inc(o.kills, (p.team === r.attackTeam ? 'atk:' : 'def:') + w); if (head) inc(o.heads, w); if (p.__bk) ba(p.__bk).kills++; if (t.__ak === 'regen') ba(t.__bk).regen += regenUsed(t); t.__done = 1; } };
+  let seen = 0;
   let phase = '';
   for (let i = 0; i < 20 * 60 * 120 && r.state === 'playing'; i++) {
     fake += S.TICK_MS; S.tick();
     if (r.phase !== phase) {
       phase = r.phase;
-      if (phase === 'live') for (const p of r.players.values()) inc(o.armor[p.team === r.attackTeam ? 'atk' : 'def'], p.armor ? p.armor.kind : 'none');
+      if (phase === 'live') for (const p of r.players.values()) { const k = p.armor ? p.armor.kind : 'none'; inc(o.armor[p.team === r.attackTeam ? 'atk' : 'def'], k); p.__ak = k; p.__bk = (p.team === r.attackTeam ? 'atk:' : 'def:') + k; p.__done = 0; ba(p.__bk).n++; }
+    }
+    if (r.roundLog.length > seen) {
+      seen = r.roundLog.length;
+      for (const p of r.players.values()) if (p.__ak && !p.__done) { if (p.alive) ba(p.__bk).alive++; if (p.__ak === 'regen') ba(p.__bk).regen += regenUsed(p); p.__done = 1; }
     }
   }
   for (const e of r.roundLog) e.side === 'attack' ? o.A++ : o.D++;
