@@ -1810,6 +1810,18 @@ function bombObjective(p, b, r, nav, now) {
   // 守那個點的人先退到點外的集合點，回防的人也先到集合點；湊到 3 個人（或等太久、時間快不夠）再一起進點
   const rg = regroup(p, b, r, now, plan, alertOn, map, nav);
   if (rg) return rg;
+  // 一個人守這個包點（沒人幫忙看通道）：開局抓時機走過去丟一顆保險火，丟完回去守
+  const LF = map.loneFire?.[b.role];
+  if (LF && role === b.role && !alertOn && b.level !== 'easy' && b.loneRound !== r.round) {
+    const el = now - plan.start;
+    if (el > LF.t[1] + 6000) b.loneRound = r.round; // 錯過時機就算了
+    else if (el > LF.t[0] - 4000) {
+      const lone = ![...r.players.values()].some((q) => q !== p && q.alive && q.bot && q.team === p.team && q.bot.role === b.role);
+      const fire = ['throw1', 'throw2'].some((s) => p.nadesLeft[s] > 0 && p.loadout[s] === 'molotov');
+      if (lone && fire) { b.loneGo = { round: r.round, at: LF.at, from: LF.from, t: plan.start + LF.t[0] + Math.random() * (LF.t[1] - LF.t[0]) }; return { goal: LF.from, look: LF.at }; }
+      b.loneRound = r.round;
+    }
+  }
   let hp;
   if (role === b.role) {
     // 守點：交火過（或被打）之後換個位置，不會一整回合站同一點
@@ -2112,6 +2124,12 @@ function nadeBrain(p, b, r, now, api, seeing) {
     const [x1, z1, x2, z2] = AN.zone;
     const run = [...r.players.values()].some((q) => q.alive && q.team !== p.team && q.x > x1 && q.x < x2 && q.z > z1 && q.z < z2 && Math.hypot(q.x - p.x, q.z - p.z) < 22 && runSpeed(q) > 3.8);
     if (run) { pick = hurtPick(want(['molotov']), [AN.at[0], 0, AN.at[1]]); if (pick) b.anchorNade = r.round; }
+  }
+  const LG = !attack && !planted && !pick && b.loneGo?.round === r.round && b.loneRound !== r.round && now >= b.loneGo.t && Math.hypot(p.x - b.loneGo.from[0], p.z - b.loneGo.from[1]) < 2 ? b.loneGo : null;
+  if (LG) {
+    // 一個人守：到位、時間到 → 保險火丟進通道（不管有沒有聽到腳步）
+    pick = hurtPick(want(['molotov']), [LG.at[0], 0, LG.at[1]]);
+    b.loneRound = r.round;
   }
   if (pick) {
     // 上面已經決定好要丟什麼
@@ -2630,6 +2648,14 @@ function buyList(p, r, plan) {
   let money = p.money;
   const take = (w, keep = 0) => { if (w && money - PRICE[w] >= keep) { out.push(w); money -= PRICE[w]; return true; } return false; };
   const def = p.team !== r.attackTeam;
+  // 守點劇本有「聽到腳步丟火」的位置：會守那個包點的人（標準分配 2-1-2 的第 2、5 個）一定先買火焰彈
+  const fireSite = def && p.bot.level !== 'easy' && Object.entries(MAP.get(r.rules.map).anchors || {}).find(([, l]) => l.flat().some((a) => a.nade))?.[0];
+  let wantFire = false;
+  if (fireSite) {
+    const ids = [...r.players.values()].filter((q) => q.team === p.team && q.bot).map((q) => q.id).sort((a, c) => a - c);
+    const role = ['A', 'B', 'mid', 'A', 'B'][ids.indexOf(p.id) % 5];
+    if (role === fireSite) { wantFire = true; P.nades = ['molotov', ...P.nades.filter((n) => n !== 'molotov')].slice(0, 2); }
+  }
   if (plan === 'pistol') {
     // 手槍局：有人買甲、有人買好一點的手槍、有人買投擲物
     const style = P.risk > 0.6 ? 'gun' : P.nadeLove > 0.7 ? 'nade' : 'armor';
@@ -2658,6 +2684,7 @@ function buyList(p, r, plan) {
     const a = p.armor;
     if (!a || a.v < (WPN.ECON.armor[a.kind].max * 0.6)) { if (!take(P.armor) && !take('heavy')) take('light'); }
     if (def && Math.random() < P.kit) take('kit', 300);
+    if (wantFire && !(p.loadout.throw1 === 'molotov' && p.nadesLeft?.throw1 > 0) && !(p.loadout.throw2 === 'molotov' && p.nadesLeft?.throw2 > 0)) take('molotov', 0);
     for (const n of P.nades) if (Math.random() < P.nadeLove + 0.2) take(n, 200);
     if (!p.loadout.secondary || (P.pistol && (p.loadout.secondary === 'pistol' || p.loadout.secondary === 'tt33'))) take(P.pistol, 2500);
     return out;
