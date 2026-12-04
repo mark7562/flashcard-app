@@ -2154,7 +2154,7 @@ function nadeBrain(p, b, r, now, api, seeing) {
       const L = Math.hypot(dg.x - dg.vx, dg.z - dg.vz) || 1, k = Math.min(1, 12 / L);
       const t = [dg.vx + (dg.x - dg.vx) * k, 0, dg.vz + (dg.z - dg.vz) * k];
       const d = Math.hypot(t[0] - p.x, t[2] - p.z);
-      if (d > 5 && d < 32) { dg.smoked = true; pick = { slot: sm, target: t }; }
+      if (d > 5 && d < 32) { dg.smoked = true; pick = { slot: sm, target: t }; r.stats?.dangerSmoke?.(); }
     }
   }
   if (!pick && !seeing && b.lastSeen && now - b.lastSeenAt > 700 && now - b.lastSeenAt < 4000) {
