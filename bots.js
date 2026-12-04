@@ -758,8 +758,7 @@ function think(p, r, now, dt, api) {
       if (q.team === p.team || !q.alive) continue;
       const d = Math.hypot(q.x - p.x, q.z - p.z);
       if (d > 15) continue;
-      const h = q.history, n = h.length;
-      const sp = n >= 3 ? Math.hypot(h[n - 1].x - h[n - 3].x, h[n - 1].z - h[n - 3].z) / Math.max(0.05, (h[n - 1].t - h[n - 3].t) / 1000) : 0;
+      const sp = runSpeed(q);
       if (sp > 3.8) { b.alert = guessPos(p, q); b.heardAt = now; break; } // 跟玩家聽到腳步聲的門檻一樣（慢走聽不到）
     }
   }
@@ -1328,6 +1327,11 @@ function pointIn(nav, s) {
   }
   return s.c;
 }
+// 最近的水平速度（公尺／秒）：超過 3.8 就是在跑（聽得到腳步聲）
+function runSpeed(q) {
+  const h = q.history, n = h?.length || 0;
+  return n >= 3 ? Math.hypot(h[n - 1].x - h[n - 3].x, h[n - 1].z - h[n - 3].z) / Math.max(0.05, (h[n - 1].t - h[n - 3].t) / 1000) : 0;
+}
 function nearPt(nav, x, z, r) {
   for (let i = 0; i < 20; i++) {
     const a = Math.random() * Math.PI * 2, d = Math.random() * r;
@@ -1514,7 +1518,7 @@ function bombObjective(p, b, r, nav, now) {
     const bots = [...r.players.values()].filter((q) => q.team === p.team && q.bot);
     const mates = bots.map((q) => q.id).sort((a, c) => a - c);
     const idx = mates.indexOf(p.id);
-    b.postPt = null; b.forward = false; b.flank = null; b.stageFor = null; b.lurkPt = null; b.holdSetAt = now;
+    b.postPt = null; b.forward = false; b.flank = null; b.stageFor = null; b.lurkPt = null; b.holdSetAt = now; b.anchor = null;
     if (attack) {
       // ---- 進攻：一起打／4-1（一個人去另一邊繞後）／夾擊（兩條路）／假打 ----
       const carrierId = bomb && bomb.state === 'carried' ? bomb.carrier : 0;
@@ -1555,6 +1559,16 @@ function bombObjective(p, b, r, nav, now) {
         b.holdPt = nearPt(nav, ...rl[Math.floor(Math.random() * rl.length)], 2.5);
         b.retakeHold = true;
       } else b.retakeHold = false;
+      // 守點劇本：這個區域第 1 個人站主架位、第 2 個人站副架位（中路只有一個人時隨機一邊）；新手不照劇本
+      const an = b.level !== 'easy' && !b.retakeHold && map.anchors?.[b.role];
+      if (an?.length) {
+        if (plan.anchorRound !== r.round) { plan.anchorRound = r.round; plan.anchorN = {}; plan.anchorOff = Math.floor(Math.random() * 2); }
+        const i = plan.anchorN[b.role] = (plan.anchorN[b.role] || 0) + 1;
+        if (i <= an.length) {
+          b.anchor = an[(i - 1 + (b.role === 'mid' ? plan.anchorOff : 0)) % an.length];
+          b.holdPt = nearPt(nav, b.anchor.p[0], b.anchor.p[1], 0.3);
+        }
+      }
       // 前壓：最敢衝的 1～2 個人開局先往外壓
       const brave = bots.filter((q) => q.bot.role !== 'mid' || q === p).sort((a, c) => (c.bot.pers?.risk || 0) - (a.bot.pers?.risk || 0)).map((q) => q.id);
       // 大地圖：前壓要兩個人一起（同一個包點的兩個人一起往外壓），不會一個人落單被圍
@@ -1726,7 +1740,7 @@ function bombObjective(p, b, r, nav, now) {
     if (near >= 2 || (now - (b.hurtAt || 0) < 1500 && near >= 1)) {
       b.midRound = r.round;
       const to = alertOn || softOn || map.sites.map((x) => x.id).sort((a2, c2) => { const A2 = site(a2).c, C2 = site(c2).c; return Math.hypot(A2[0] - p.x, A2[1] - p.z) - Math.hypot(C2[0] - p.x, C2[1] - p.z); })[0];
-      b.role = to;
+      b.role = to; b.anchor = null;
       const pool = pos.inside[to];
       b.holdPt = pool[Math.floor(Math.random() * pool.length)];
       const es = [...plan.intel.values()].filter((e) => now - e.at < 3000 && Math.hypot(e.x - p.x, e.z - p.z) < 40);
@@ -1798,8 +1812,10 @@ function bombObjective(p, b, r, nav, now) {
     const pool = role === 'mid' ? pos.mid : pos.inside[role];
     const moved = ((b.lastSeenAt || 0) > b.holdSetAt || (b.hurtAt || 0) > b.holdSetAt || (b.mateHurtAt || 0) > b.holdSetAt) && now - Math.max(b.lastSeenAt || 0, b.hurtAt || 0, b.mateHurtAt || 0) > 2500 && now - b.holdSetAt > 4000;
     if (moved && !b.retakeHold && pool.length > 1) {
-      const far = pool.filter((h) => Math.hypot(h[0] - b.holdPt[0], h[1] - b.holdPt[1]) > 4);
-      b.holdPt = (far.length ? far : pool)[Math.floor(Math.random() * (far.length || pool.length))];
+      const A = b.anchor;
+      const ok = A ? pool.filter((h) => Math.hypot(h[0] - A.p[0], h[1] - A.p[1]) < 8 && Math.hypot(h[0] - b.holdPt[0], h[1] - b.holdPt[1]) > 2.5 && (role !== 'mid' || Math.sign(h[0]) === Math.sign(A.p[0])) && (nav.h[nav.cellOf(h[0], h[1])] || 0) < 1)
+        : pool.filter((h) => Math.hypot(h[0] - b.holdPt[0], h[1] - b.holdPt[1]) > 4 && !(role === 'mid' && map.anchors?.mid && (nav.h[nav.cellOf(h[0], h[1])] || 0) >= 1));
+      if (ok.length || !A) b.holdPt = (ok.length ? ok : pool)[Math.floor(Math.random() * (ok.length || pool.length))];
       b.holdSetAt = now;
     }
     hp = b.holdPt;
@@ -1815,7 +1831,7 @@ function bombObjective(p, b, r, nav, now) {
   }
   // 盯著這個區域的某個入口（每個人盯不同的入口）；在點外等回防的人盯著包點
   const ent = map.entries[role];
-  const look = b.retakeHold && role === b.role ? site(role).c : ent[(b.entryIdx ?? (b.entryIdx = Math.floor(Math.random() * ent.length))) % ent.length];
+  const look = b.retakeHold && role === b.role ? site(role).c : b.anchor && role === b.role ? b.anchor.look : ent[(b.entryIdx ?? (b.entryIdx = Math.floor(Math.random() * ent.length))) % ent.length];
   return { goal: hp, look };
 }
 // 一個包點裡「可能有人躲」的位置：守點位置、自動找的掩體位置、埋包後的守包位置（太近的合併）
@@ -2086,7 +2102,16 @@ function nadeBrain(p, b, r, now, api, seeing) {
     if (kindOf(slot) === 'stun') return flashOk(r, p, t, now, 'stun') ? { slot, target: t, face } : null;
     return { slot, target: t };
   };
-  if (!attack && b.fall && b.fall.round === r.round && b.fallNade !== r.round && !seeing) {
+  const AN = !attack && !planted && b.anchor?.nade && b.anchorNade !== r.round && !seeing && Math.hypot(p.x - b.holdPt[0], p.z - b.holdPt[1]) < 3 ? b.anchor.nade : null;
+  if (AN) {
+    // 守點劇本：聽到通道裡有人在跑（22 公尺內，跟玩家聽得到腳步聲的距離一樣）→ 把火丟進通道
+    const [x1, z1, x2, z2] = AN.zone;
+    const run = [...r.players.values()].some((q) => q.alive && q.team !== p.team && q.x > x1 && q.x < x2 && q.z > z1 && q.z < z2 && Math.hypot(q.x - p.x, q.z - p.z) < 22 && runSpeed(q) > 3.8);
+    if (run) { pick = hurtPick(want(['molotov']), [AN.at[0], 0, AN.at[1]]); if (pick) b.anchorNade = r.round; }
+  }
+  if (pick) {
+    // 上面已經決定好要丟什麼
+  } else if (!attack && b.fall && b.fall.round === r.round && b.fallNade !== r.round && !seeing) {
     // 中路撤退：往身後（敵人追來的方向）丟煙或火，擋住追兵
     b.fallNade = r.round;
     const [fx, fz] = b.fall.pt, d = Math.hypot(fx - p.x, fz - p.z);
@@ -2751,7 +2776,7 @@ function applyCmd(r, h, q, c, now, nav) {
     } else {
       const pool = defPositions(nav).inside[site];
       if (pool?.length) b.holdPt = pool[Math.floor(Math.random() * pool.length)];
-      b.role = site; b.forward = false; b.flank = null; b.retakeHold = false; b.holdSetAt = now;
+      b.role = site; b.forward = false; b.flank = null; b.retakeHold = false; b.holdSetAt = now; b.anchor = null;
     }
     return;
   }
