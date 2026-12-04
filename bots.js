@@ -820,11 +820,16 @@ function think(p, r, now, dt, api) {
   } else if (mem) {
     // 記憶中：維持交戰
   } else if (b.state === 'engage') {
+    // 對方是被打死了（不是躲起來）：那邊已經沒人，不用再盯著他倒下的地方
+    const gone = !r.players.get(b.target)?.alive;
     b.target = 0;
     b.guard = null;
     if (WPN.isBombMode(r.mode)) {
-      b.state = 'obj'; b.path = null; b.alert = b.lastSeen; b.heardAt = now;
-      if (b.level !== 'easy' && !b.noMem) { b.fightSpot = b.lastSeen; b.fightUntil = now + (b.level === 'hard' ? 4000 : 3000); }
+      b.state = 'obj'; b.path = null;
+      if (!gone) {
+        b.alert = b.lastSeen; b.heardAt = now;
+        if (b.level !== 'easy' && !b.noMem) { b.fightSpot = b.lastSeen; b.fightUntil = now + (b.level === 'hard' ? 4000 : 3000); }
+      }
     } // 爆破模式：回到自己的任務，不追出去
     else { b.state = 'search'; setGoal(p, b, nav, b.lastSeen[0], b.lastSeen[1]); }
   }
@@ -1860,7 +1865,8 @@ function clearLook(p, b, r, map, nav, now, dt, moveYaw) {
   const eye = [p.x, p.y + 1.6, p.z];
   const visible = (q) => !segmentBlocked(eye, [q[0], (q[1] ?? p.y) + 1.2, q[2]], map.boxes) && !(r.smokes?.length && NADE.segSmoke(eye, [q[0], (q[1] ?? p.y) + 1.2, q[2]], r.smokes, now));
   let cur = b.clrSpot != null ? spots[b.clrSpot] : null;
-  if (cur && (now - (done.get(site.id + b.clrSpot) || -1e9) < 8000 || !visible(cur))) cur = b.clrSpot = null;
+  // 已經走過頭、角落跑到背後了：放掉，不要一直回頭看
+  if (cur && (now - (done.get(site.id + b.clrSpot) || -1e9) < 8000 || !visible(cur) || Math.abs(angleDiff(yawTo(cur[0] - p.x, cur[2] - p.z), moveYaw)) > 1.75)) cur = b.clrSpot = null;
   if (!cur && now >= (b.clrPickAt || 0)) {
     b.clrPickAt = now + 250;
     let best = -1, bd = Infinity;
@@ -2314,8 +2320,8 @@ function noteDanger(r, a, v, now, weapon) {
   const x = a.x + Math.cos(ang) * k, z = a.z + Math.sin(ang) * k;
   const snipe = ['sniper', 'dmr'].includes(weapon), long = d > 25 || snipe;
   const old = list.find((s) => s.team === v.team && now - s.t < 40000 && Math.hypot(s.x - x, s.z - z) < 7);
-  if (old) { old.x = (old.x + x) / 2; old.z = (old.z + z) / 2; old.t = now; old.n++; old.long ||= long; old.vx = v.x; old.vz = v.z; return; }
-  list.push({ id: (plan.dangerN = (plan.dangerN || 0) + 1), team: v.team, x, z, y: a.y, vx: v.x, vz: v.z, t: now, n: 1, long });
+  if (old) { old.x = (old.x + x) / 2; old.z = (old.z + z) / 2; old.t = now; old.n++; old.long ||= long; old.vx = v.x; old.vz = v.z; old.kid = a.id; return; }
+  list.push({ id: (plan.dangerN = (plan.dangerN || 0) + 1), team: v.team, x, z, y: a.y, vx: v.x, vz: v.z, t: now, n: 1, long, kid: a.id });
 }
 // 現在看得到的危險點（最近的那個）：站的位置跟那個點之間沒有牆擋
 function dangerInSight(p, r, map, now) {
@@ -2325,6 +2331,7 @@ function dangerInSight(p, r, map, now) {
   let best = null, bd = 70;
   for (const s of list) {
     if (s.team !== p.team || now - s.t > 40000) continue;
+    if (!r.players.get(s.kid)?.alive) continue; // 兇手已經被打死了：那邊沒人了
     const d = Math.hypot(s.x - p.x, s.z - p.z);
     if (d < 4 || d >= bd) continue;
     const pt = [s.x, s.y + 1.4, s.z];
