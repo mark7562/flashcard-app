@@ -1163,7 +1163,10 @@ function think(p, r, now, dt, api) {
           const heard = !seen && !hurt && b.alert && now - (b.heardAt || 0) < 2500;
           // 聽到附近有槍聲：停下來預瞄那個方向（時間快不夠、要去埋拆彈時只放慢）
           const tight = r.phaseUntil - now < 20000 || (r.bomb?.state === 'planted' && (r.bomb.explodeAt || 0) - now < 15000);
-          if (fightWatch && !hurt && !tight) { lookYaw = yawTo(fightWatch[0] - p.x, fightWatch[1] - p.z); b.slowK = 0.4; } // 剛交火的地方：慢慢走、槍口對著那邊
+          // 對面已經全死了：不用排點、盯人、放慢，直接走（看走的方向）
+          const noEnemy = ![...r.players.values()].some((q) => q.alive && q.team !== p.team);
+          if (noEnemy) { if (!o.face) lookYaw = yawTo(mx, mz); b.slowK = 1; }
+          else if (fightWatch && !hurt && !tight) { lookYaw = yawTo(fightWatch[0] - p.x, fightWatch[1] - p.z); b.slowK = 0.4; } // 剛交火的地方：慢慢走、槍口對著那邊
           else if (heard) { lookYaw = yawTo(b.alert[0] - p.x, b.alert[1] - p.z); b.slowK = now < (b.alertHold || 0) && !tight ? 0.08 : 0.75; }
           else if (smokeWatch && !hurt) { lookYaw = yawTo(smokeWatch[0] - p.x, smokeWatch[2] - p.z); b.slowK = 0.75; } // 邊走邊盯著敵人的煙
           else if (dangerWatch && !hurt) { lookYaw = yawTo(dangerWatch.x - p.x, dangerWatch.z - p.z); b.slowK = 0.75; } // 隊友剛在這條線上被打死：盯著兇手那邊
@@ -1243,7 +1246,8 @@ function think(p, r, now, dt, api) {
 
   // 敵人的煙：站在裡面（什麼都看不到）就往外走；在外面就不要走進去（站在邊上盯著）
   // 交戰中、時間快不夠、要去埋拆彈、或在邊上等了 4 秒以上（路被擋住）才硬闖；新手不會
-  if (WPN.isBombMode(r.mode) && b.level !== 'easy' && r.smokes?.length && b.state !== 'engage' && !p.actKind) {
+  if (WPN.isBombMode(r.mode) && b.level !== 'easy' && r.smokes?.length && b.state !== 'engage' && !p.actKind
+    && [...r.players.values()].some((q) => q.alive && q.team !== p.team)) { // 對面全死了：煙裡沒人，直接走
     const urgentS = (r.bomb?.state === 'planted' && (r.bomb.explodeAt || 0) - now < 15000) || r.phaseUntil - now < 15000;
     const sIn = inEnemySmoke(p, r, now);
     const committed = b.smokeWaitAt && now - b.smokeWaitAt >= 4000 && now - b.smokeWaitAt < 15000; // 等夠久決定硬闖了：穿過去，不要一進去又退出來
@@ -1627,13 +1631,15 @@ function bombObjective(p, b, r, nav, now) {
     if ((left < needMs - 300 || gaveUp) && !p.actKind && Math.hypot(T.x - p.x, T.z - p.z) > 1.3) { b.giveUpRound = r.round; return { goal: b.rallyPt, look: [s.c[0], s.c[1]] }; }
     const ready = defs.filter((q) => Math.hypot(q.x - b.rallyPt[0], q.z - b.rallyPt[1]) < 8).length;
     // 等過一次、出發了就不要再回頭等（自己走出集合點範圍，人數又變不夠，會一前一後一直抖）
-    const wait = b.rallyGoRound !== r.round && left > 22000 && now - (r.botPlan.plantedAt || (r.botPlan.plantedAt = now)) < 8000 && ready < Math.min(2, defs.length);
+    // 對面全死了（炸彈埋了、攻方死光，只剩拆彈）：不用等隊友，直接去拆
+    const noEnemy = ![...r.players.values()].some((q) => q.alive && q.team !== p.team);
+    const wait = !noEnemy && b.rallyGoRound !== r.round && left > 22000 && now - (r.botPlan.plantedAt || (r.botPlan.plantedAt = now)) < 8000 && ready < Math.min(2, defs.length);
     if (!wait) b.rallyGoRound = r.round;
     if (wait) return { goal: b.rallyPt, look: [s.c[0], s.c[1]] };
     const d = Math.hypot(T.x - p.x, T.z - p.z);
     if (!T.known) return { goal: [T.x, T.z], look: [T.x + (T.x - p.x), T.z + (T.z - p.z)] };
     const lastChance = left < (p.dkit ? WPN.ECON.kit.ms : 6000) + 3000; // 快爆了就不管了，硬拆
-    if (d < 1.3 && !lastChance && !p.actKind && now - (b.hurtAt || 0) < 2000) // 自己正在被打才停（隊友在旁邊交火不影響）
+    if (d < 1.3 && !lastChance && !noEnemy && !p.actKind && now - (b.hurtAt || 0) < 2000) // 自己正在被打才停（隊友在旁邊交火不影響）
       return { goal: [p.x, p.z], look: b.hurtFrom || [s.c[0], s.c[1] + 15], hold: true };
     return { goal: [T.x, T.z], look: [s.c[0], s.c[1] + 15], act: d < 1.3 ? 'defuse' : null, pick: true }; // 一定要走到炸彈旁邊
   }
