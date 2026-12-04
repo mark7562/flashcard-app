@@ -1401,7 +1401,7 @@ function exitMatch() {
   for (const id of [...remotes.keys()]) removeRemote(id);
   kitOpen = false;
   hideDmgReport();
-  for (const id of ['hud', 'touch', 'paused', 'settings', 'results', 'rotate', 'death', 'dmgRep', 'scoreboard', 'spectate', 'kitPick', 'kitChip', 'swapPop']) $(id).classList.add('hidden');
+  for (const id of ['hud', 'touch', 'paused', 'settings', 'results', 'rotate', 'death', 'dmgRep', 'scoreboard', 'spectate', 'kitPick', 'kitChip', 'swapPop', 'pracBar']) $(id).classList.add('hidden');
   if (document.pointerLockElement) document.exitPointerLock();
   setWorld('arena', true);
   title.visible = true;
@@ -2043,6 +2043,9 @@ function updateReplay(dt, now) {
 let lastZCount = 0;
 function updateMatchbar(now) {
   if (!room || room.state !== 'playing') return;
+  const pracOn = !!room.rules?.practice && !replay;
+  if ($('pracBar').classList.contains('hidden') === pracOn) { $('pracBar').classList.toggle('hidden', !pracOn); if (pracOn) { updatePracBar(); renderPracStats(pracStatsLast); } }
+  if (pracOn) updatePracFloats();
   const left = Math.max(0, roomDeadline - now);
   const sec = Math.ceil(left / 1000);
   $('mbTime').textContent = room.rules?.practice ? '練習' : `${Math.floor(sec / 60)}:${String(sec % 60).padStart(2, '0')}`;
@@ -2059,7 +2062,7 @@ function updateMatchbar(now) {
   if (room.phase === 'loading') {
     $('mbSub').textContent = '等待載入';
   } else if (room.mode === 'tdm') {
-    $('mbSub').textContent = room.phase === 'freeze' ? '準備開戰' : room.rules?.practice ? `打靶 · 按 ${IS_TOUCH ? '🎒' : 'B'} 換套裝` : `目標 ${room.rules.scoreLimit} 殺`;
+    $('mbSub').textContent = room.phase === 'freeze' ? '準備開戰' : room.rules?.practice ? (IS_TOUCH ? '練習場 · 🎒 換套裝' : '練習場 · T 放靶子 · B 換套裝') : `目標 ${room.rules.scoreLimit} 殺`;
   } else if (isZ()) {
     // 生化模式：左邊人類贏的回合、右邊殭屍贏的回合；下面是感染倒數或雙方人數
     const n = [0, 0];
@@ -2429,6 +2432,7 @@ function handle(m) {
     }
     case 'hit':
       showHit(m.head, m.kill);
+      if (m.pr) pracFloat(m.pr, m.head, m.kill);
       if (curW().melee && performance.now() - me.swingAt < 700) {
         me.meleeHitAt = performance.now();
         const mw = curW().id;
@@ -2437,6 +2441,9 @@ function handle(m) {
         if (me.lastHeavy && HIT_STOP[mw]) { views.hitStop(performance.now(), HIT_STOP[mw]); shake = Math.max(shake, HIT_STOP[mw] / 250); }
       }
       if (!m.kill) playHit(m.head); // 打死的聲音在擊殺訊息那邊播
+      break;
+    case 'pstat':
+      renderPracStats(m.s);
       break;
     case 'damaged':
       me.hp = m.hp;
@@ -2643,6 +2650,8 @@ function onInput(code, down) {
   // 指令選單開著：數字 1～8 選指令（不影響移動、開槍）
   if (down && cmdOpen && /^Digit[1-8]$/.test(code)) { pickCmd(Number(code[5]) - 1); return true; }
   if (down && cmdOpen && code === 'Escape') { closeCmd(); return true; }
+  // 練習場：T 放靶子、X 刪靶子、N 站著／移動、M 沒甲／有甲（這些鍵沒有被設定成別的動作時）
+  if (down && room?.rules?.practice && PRAC_KEYS[code] && !actionOf(code)) { pracDo(PRAC_KEYS[code]); return true; }
   const a = actionOf(code);
   if (!a) return false;
   if (a === 'fire') {
@@ -2765,7 +2774,7 @@ function onTouchStart(e) {
     // 暫停選單或設定開著的時候，讓按鈕和滑桿正常運作
     if (t.target.closest?.('.overlay')) continue;
     if (t.target.closest?.('#scoreboard')) { e.preventDefault(); setScoreboard(false); continue; }
-    if (t.target.closest?.('#kitChip, #kitPick, #results, #replay, #buyMenu, #reqList')) continue; // 讓按鈕正常點
+    if (t.target.closest?.('#kitChip, #kitPick, #results, #replay, #buyMenu, #reqList, #pracBar')) continue; // 讓按鈕正常點
     // 拿投擲物時點「◎ 丟遠／丟近」那行字＝切換丟法（跟按瞄準鈕一樣）
     if (t.target.closest?.('#reloadtext') && curW().nade) { e.preventDefault(); me.nadeNear = !me.nadeNear; if (me.nadeHold) me.nadeHold.far = !me.nadeNear; updateAmmo(); continue; }
     if (t.target.closest?.('#ammo')) { e.preventDefault(); doInspect(); continue; } // 點武器資訊＝檢視武器
@@ -3306,6 +3315,66 @@ function myStep(dt) {
   if (me.stepAcc < 2.2) return;
   me.stepAcc = 0;
   sfx('step', 0.07, 0.3);
+}
+// ---------- 練習場：放靶子、改靶子設定、成績板、打中時的傷害數字 ----------
+const PRAC_KEYS = { KeyT: 'place', KeyX: 'del', KeyN: 'move', KeyM: 'armor' };
+const prac = { move: false, armor: false };
+let pracStatsLast = {};
+function pracDo(a) {
+  if (!room?.rules?.practice || !me.alive) return;
+  if (a === 'move') prac.move = !prac.move;
+  if (a === 'armor') prac.armor = !prac.armor;
+  updatePracBar();
+  camera.getWorldDirection(camDir);
+  const d = camDir.toArray().map((v) => +v.toFixed(4)), o = [me.x, me.y + EYE, me.z].map((v) => +v.toFixed(3));
+  // 改設定：之後放的靶子都照這個設定；準心剛好對著靶子就順便改那個靶子
+  send({ t: 'prac', a: a === 'move' || a === 'armor' ? 'set' : a, move: prac.move ? 1 : 0, armor: prac.armor ? 1 : 0, d, o });
+  uiClick();
+}
+function updatePracBar() {
+  $('pbMove').firstChild.textContent = prac.move ? '左右移動' : '站著';
+  $('pbArmor').firstChild.textContent = prac.armor ? '有甲' : '沒甲';
+  $('pbMove').classList.toggle('on', prac.move);
+  $('pbArmor').classList.toggle('on', prac.armor);
+}
+for (const b of document.querySelectorAll('#pracBar [data-pa]')) {
+  b.addEventListener('click', (e) => { e.stopPropagation(); pracDo(b.dataset.pa); if (!IS_TOUCH) lockPointer(); });
+}
+function renderPracStats(s) {
+  pracStatsLast = s || {};
+  const rows = Object.entries(pracStatsLast).filter(([, v]) => v.shots > 0);
+  const pct = (a, b) => (b ? Math.round((100 * a) / b) + '%' : '-');
+  if (!rows.length) { $('pracStats').innerHTML = IS_TOUCH ? '' : '<div class="ps-empty">開槍之後這裡會顯示命中率</div>'; return; }
+  const sum = rows.reduce((t, [, v]) => ({ shots: t.shots + v.shots, hits: t.hits + v.hits, head: t.head + v.head, kills: t.kills + v.kills }), { shots: 0, hits: 0, head: 0, kills: 0 });
+  const tr = (name, v, cls = '') => `<tr class="${cls}"><td>${name}</td><td>${v.hits}/${v.shots}</td><td>${pct(v.hits, v.shots)}</td><td>${pct(v.head, v.hits)}</td><td>${v.kills}</td></tr>`;
+  const sumTxt = `<div class="ps-sum">命中 ${pct(sum.hits, sum.shots)}（${sum.hits}/${sum.shots}）・爆頭 ${pct(sum.head, sum.hits)}・擊殺 ${sum.kills}</div>`;
+  $('pracStats').innerHTML = sumTxt + `<table><tr><th>武器</th><th>中/開</th><th>命中</th><th>爆頭</th><th>擊殺</th></tr>${rows.map(([w, v]) => tr(WEAPONS[w]?.short || WEAPONS[w]?.name || w, v)).join('')}${rows.length > 1 ? tr('全部', sum, 'sum') : ''}</table><button class="ps-reset">成績歸零</button>`;
+  $('pracStats').querySelector('.ps-reset').addEventListener('click', (e) => { e.stopPropagation(); send({ t: 'prac', a: 'reset' }); if (!IS_TOUCH) lockPointer(); });
+}
+const pracFloats = [];
+const pfV = new THREE.Vector3();
+function pracFloat(pr, head, kill) {
+  const el = document.createElement('div');
+  el.className = 'pfloat' + (head ? ' head' : '') + (kill ? ' kill' : '');
+  el.innerHTML = `${head ? '爆頭 ' : ''}${pr.dmg}${pr.ar > 0 ? `<small>甲 -${pr.ar}</small>` : ''}<small>${pr.d}m</small>`;
+  $('pracFloats').appendChild(el);
+  // 同一個靶子連續打中：數字往上疊，不要全部擠在一起
+  const stack = pracFloats.filter((f) => Math.hypot(f.x - pr.x, f.z - pr.z) < 0.5 && performance.now() - f.at < 900).length;
+  pracFloats.push({ el, x: pr.x + (Math.random() - 0.5) * 0.3, y: pr.y + 2 + stack * 0.28, z: pr.z, at: performance.now() });
+  if (pracFloats.length > 30) pracFloats.shift().el.remove();
+}
+function updatePracFloats() {
+  const now = performance.now(), W = innerWidth, H = innerHeight;
+  for (let i = pracFloats.length - 1; i >= 0; i--) {
+    const f = pracFloats[i], age = (now - f.at) / 1000;
+    if (age > 1.6) { f.el.remove(); pracFloats.splice(i, 1); continue; }
+    pfV.set(f.x, f.y + age * 0.5, f.z).project(camera);
+    const vis = pfV.z < 1 && Math.abs(pfV.x) < 1.1 && Math.abs(pfV.y) < 1.1;
+    f.el.style.display = vis ? '' : 'none';
+    if (!vis) continue;
+    f.el.style.transform = `translate(${((pfV.x + 1) / 2) * W}px, ${((1 - pfV.y) / 2) * H}px) translate(-50%, -100%)`;
+    f.el.style.opacity = String(Math.min(1, (1.6 - age) / 0.5));
+  }
 }
 function frame() {
   requestAnimationFrame(frame);

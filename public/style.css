@@ -1039,3 +1039,49 @@ body.dmgrep-on #radio { display: none; }
 /* 開發用對戰記錄 */
 #logBadge { color: #ff6b6b; } /* 跟在左上角的延遲後面，不會蓋到錢或其他東西 */
 #resLog { align-self: center; width: auto; padding: 6px 18px; margin-top: 2px; }
+
+/* ---- 練習場：工具列、成績板、打中時跳出的傷害數字 ---- */
+#pracBar {
+  position: absolute; left: max(14px, env(safe-area-inset-left)); top: calc(max(10px, env(safe-area-inset-top)) + var(--rad, 180px) + 50px);
+  pointer-events: auto; z-index: 2; width: 236px; padding: 8px; border-radius: 6px; font: 600 12px var(--zh); color: #e8e6ff;
+  background: rgba(7, 4, 24, 0.72); border: 1px solid rgba(0, 229, 255, 0.35);
+}
+#pracBar .pb-btns { display: grid; grid-template-columns: 1fr 1fr; gap: 5px; }
+#pracBar button {
+  display: flex; align-items: center; justify-content: space-between; gap: 4px; padding: 6px 8px; border-radius: 4px;
+  font: 700 12px var(--zh); color: #fff; background: rgba(255, 255, 255, 0.08); border: 1px solid rgba(255, 255, 255, 0.18); cursor: pointer;
+}
+#pracBar button.on { color: #ffbe0b; border-color: rgba(255, 190, 11, 0.7); background: rgba(255, 190, 11, 0.12); }
+#pracBar button[data-pa="clear"] { grid-column: span 2; justify-content: center; color: #ff8fa3; }
+#pracBar kbd { font: 700 10px ui-monospace, monospace; padding: 1px 4px; border-radius: 3px; background: rgba(255, 255, 255, 0.15); color: #cfd6ff; }
+body.touch #pracBar kbd { display: none; }
+#pracStats { margin-top: 7px; }
+#pracStats table { width: 100%; border-collapse: collapse; font: 600 11.5px var(--zh); }
+#pracStats th { text-align: right; color: #9aa3c7; font-weight: 600; padding: 1px 3px; }
+#pracStats td { text-align: right; padding: 1px 3px; font-variant-numeric: tabular-nums; }
+#pracStats th:first-child, #pracStats td:first-child { text-align: left; }
+#pracStats tr.sum td { border-top: 1px solid rgba(255, 255, 255, 0.2); color: #00e5ff; }
+#pracStats .ps-empty { color: #9aa3c7; text-align: center; padding: 4px 0; }
+#pracStats .ps-reset { display: block; margin: 5px auto 0; padding: 3px 10px; font-size: 11px; justify-content: center; }
+#pracBar .pb-hint { margin-top: 6px; font: 500 10.5px var(--zh); color: #9aa3c7; line-height: 1.4; }
+/* 手機：左下角是搖桿、血條，改成雷達右邊一排小按鈕；成績只顯示一行總計 */
+body.touch #pracBar {
+  top: max(150px, calc(env(safe-area-inset-top) + 142px)); left: calc(max(10px, env(safe-area-inset-left)) + var(--rad, 120px) + 18px);
+  width: auto; padding: 4px; display: flex; flex-direction: column; gap: 4px;
+}
+body.touch #pracBar .pb-btns { display: flex; flex-wrap: wrap; gap: 4px; max-width: 210px; }
+body.touch #pracStats .ps-sum { max-width: 210px; }
+body.touch #pracBar button { padding: 5px 7px; font-size: 11px; }
+body.touch #pracBar button[data-pa="clear"] { grid-column: auto; }
+body.touch #pracBar .pb-hint, body.touch #pracStats table, body.touch #pracStats .ps-reset { display: none; }
+body.touch #pracStats { margin-top: 0; }
+#pracStats .ps-sum { display: none; font: 600 11px var(--zh); color: #cfd6ff; padding: 0 3px; }
+body.touch #pracStats .ps-sum { display: block; }
+#pracFloats { position: absolute; inset: 0; pointer-events: none; overflow: hidden; }
+.pfloat {
+  position: absolute; transform: translate(-50%, -100%); white-space: nowrap; font: 800 14px var(--zh); color: #fff;
+  text-shadow: 0 1px 2px #000, 0 0 6px rgba(0, 0, 0, 0.8); will-change: transform, opacity;
+}
+.pfloat.head { color: #ffbe0b; font-size: 16px; }
+.pfloat.kill { color: #ff4d6d; }
+.pfloat small { font-size: 11px; font-weight: 600; color: #cfd6ff; margin-left: 4px; }

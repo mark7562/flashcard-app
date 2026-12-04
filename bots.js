@@ -1171,8 +1171,7 @@ function think(p, r, now, dt, api) {
           // 優先順序：看到敵人 > 剛被打 > 附近聽到槍聲／腳步（轉頭看聲音那邊）> 排點 > 看目標方向
           const heard = !seen && !hurt && b.alert && now - (b.heardAt || 0) < 2500;
           // 聽到附近有槍聲：停下來預瞄那個方向（時間快不夠、要去埋拆彈時只放慢）
-          // 站在門口（兩邊都看得到的地方）聽到聲音：邊走邊轉頭，不要停在門口瞄
-          const tight = r.phaseUntil - now < 20000 || (r.bomb?.state === 'planted' && (r.bomb.explodeAt || 0) - now < 15000) || atEntry(map, p.x, p.z, 6);
+          const tight = r.phaseUntil - now < 20000 || (r.bomb?.state === 'planted' && (r.bomb.explodeAt || 0) - now < 15000);
           // 對面已經全死了：不用排點、盯人、放慢，直接走（看走的方向）
           const noEnemy = ![...r.players.values()].some((q) => q.alive && q.team !== p.team);
           if (noEnemy) { if (!o.face) lookYaw = yawTo(mx, mz); b.slowK = 1; }
@@ -2327,11 +2326,6 @@ function contact(r, a, v, now, weapon) {
 }
 // 隊伍記憶：隊友在哪裡被打死、兇手大概在哪（像隊友死前喊的報點，不是精確位置）
 // 這回合剩下的時間都記得（40 秒內），經過那附近會盯著那邊、從那裡出來的人反應比較快
-// 在任何一個入口（門口）附近
-function atEntry(map, x, z, rad) {
-  for (const k in map.entries || {}) for (const e of map.entries[k]) if (Math.hypot(e[0] - x, e[1] - z) < rad) return true;
-  return false;
-}
 // 進攻方（還沒埋包、時間還夠）：前面 12 公尺內有隊友 10 秒內接連（至少兩個）被同一個位置的人打死 → 停一下（最多 3.5 秒），先丟投擲物
 function chokeHold(p, b, r, now) {
   if (b.chokeRound !== r.round) { b.chokeRound = r.round; b.chokeDone = []; b.choke = null; }
@@ -2466,6 +2460,9 @@ function dummyThink(p, r, now, dt) {
     if (now >= (b.strafeUntil || 0)) { b.strafeDir = b.strafeDir === 1 ? -1 : 1; b.strafeUntil = now + rand(600, 1600); }
     const dx = (near.x - p.x) / (nd || 1), dz = (near.z - p.z) / (nd || 1);
     mx = -dz * b.strafeDir; mz = dx * b.strafeDir;
+    // 練習場的靶子：只在放的位置左右 2.5 公尺內來回，不會越走越遠
+    const h = b.pracPt;
+    if (h && Math.hypot(p.x + mx * 0.3 - h[0], p.z + mz * 0.3 - h[2]) > 2.5 && Math.hypot(p.x - h[0], p.z - h[2]) > 2.3) { b.strafeDir = -b.strafeDir; mx = -mx; mz = -mz; b.strafeUntil = now + rand(600, 1600); }
   }
   if (move(p, b, nav, mx, mz, 4, dt)) b.strafeUntil = 0; // 撞到東西就換方向
   record(p, now);

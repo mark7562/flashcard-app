@@ -328,16 +328,91 @@ function startMatch(r) {
 }
 
 // 練習模式：真人都在 0 隊；1 隊換成 5 個靶子（不會開槍，一半站著、一半左右走）
-const PRACTICE_TARGETS = 5; // 每隊最多 5 人
+const PRACTICE_MAX = 10; // 練習場最多幾個靶子
+// 練習模式：只有真人（都在隊伍 0），靶子由玩家自己放（一開始沒有靶子）
 function practiceSetup(r) {
-  for (const q of [...r.players.values()]) { if (q.bot) r.players.delete(q.id); else q.team = 0; }
-  for (let i = 0; i < PRACTICE_TARGETS; i++) {
-    if (!addBot(r, 1, 'easy')) break;
-    const q = [...r.players.values()].at(-1);
-    q.name = `靶子 ${i + 1}`;
-    q.bot.dummy = i % 2 ? 'strafe' : 'stand';
+  for (const q of [...r.players.values()]) { if (q.bot) r.players.delete(q.id); else { q.team = 0; q.prac = null; } }
+  r.pracN = 0;
+}
+const pracTargets = (r) => [...r.players.values()].filter((q) => q.bot?.dummy);
+// 準心正對著的靶子（被牆擋住的不算）
+function aimedTarget(r, o, d) {
+  let wall = 200;
+  for (const b of mapOf(r).boxes) wall = Math.min(wall, rayBox(o, d, b.min, b.max));
+  let best = null, bt = wall;
+  for (const q of pracTargets(r)) {
+    if (!q.alive) continue;
+    const t = Math.min(raySphere(o, d, [q.x, q.y + 1.6, q.z], 0.45), rayBox(o, d, [q.x - 0.6, q.y, q.z - 0.6], [q.x + 0.6, q.y + 1.5, q.z + 0.6]));
+    if (t < bt) { bt = t; best = q; }
+  }
+  return best;
+}
+function pracArmor(q) {
+  q.armor = q.bot.pracArmor ? { kind: 'heavy', v: ECON.armor.heavy.max, regenLeft: 0, hitAt: 0, acc: 0 } : null;
+}
+function pracSpawn(q) {
+  const [x, y, z] = q.bot.pracPt;
+  spawnAt(q, [x, y, z], 0);
+  q.yaw = q.bot.pracYaw ?? q.yaw;
+  pracArmor(q);
+}
+// 練習模式的操作：放靶子（準心指的地方）、刪掉準心對著的靶子、改靶子設定（會不會動、有沒有甲）、全部清掉、成績歸零
+function handlePractice(p, msg) {
+  const r = p.room;
+  if (!r?.rules.practice || r.state !== 'playing' || !p.alive) return;
+  const o = eyeOrigin(p, msg), d = aimDir(msg);
+  const move = !!msg.move, armor = !!msg.armor;
+  const err = (m) => send(p.ws, { t: 'error', msg: m });
+  if (msg.a === 'place') {
+    if (!d) return;
+    if (pracTargets(r).length >= PRACTICE_MAX) return err(`靶子最多 ${PRACTICE_MAX} 個，先刪掉一些`);
+    let t = 120;
+    for (const b of mapOf(r).boxes) t = Math.min(t, rayBox(o, d, b.min, b.max));
+    if (d[1] < 0) t = Math.min(t, -o[1] / d[1]);
+    if (t >= 120) return err('準心要對著地板或牆壁');
+    const back = Math.max(0, t - 0.7);
+    const x = o[0] + d[0] * back, z = o[2] + d[2] * back;
+    const y = floorAtPt(r, x, z, o[1] + d[1] * back);
+    if (!freeSpot(r, x, y, z)) return err('那裡放不下');
+    const q = makePlayer(NO_WS);
+    q.hello = true;
+    q.name = `靶子 ${++r.pracN}`;
+    q.color = COLORS[r.pracN % COLORS.length];
+    q.bot = BOT.makeBrain('easy');
+    q.bot.dummy = move ? 'strafe' : 'stand';
+    q.bot.pracPt = [x, y, z];
+    q.bot.pracArmor = armor;
+    q.bot.pracYaw = Math.atan2(x - p.x, z - p.z);
+    q.loadout = BOT.pickLoadout('easy');
+    q.kitPick = { ...q.loadout };
+    q.room = r;
+    q.team = 1;
+    q.ready = true;
+    r.players.set(q.id, q);
+    syncRoom(r);
+    pracSpawn(q);
+  } else if (msg.a === 'del' || msg.a === 'set') {
+    const q = d && aimedTarget(r, o, d);
+    if (!q) return msg.a === 'del' ? err('準心要對著靶子') : undefined;
+    if (msg.a === 'del') { r.players.delete(q.id); syncRoom(r); return; }
+    q.bot.dummy = move ? 'strafe' : 'stand';
+    q.bot.pracArmor = armor;
+    pracArmor(q);
+    send(p.ws, { t: 'error', msg: `${q.name}：${move ? '左右移動' : '站著'}・${armor ? '有甲' : '沒甲'}` });
+  } else if (msg.a === 'clear') {
+    for (const q of pracTargets(r)) r.players.delete(q.id);
+    syncRoom(r);
+  } else if (msg.a === 'reset') {
+    p.prac = null;
+    sendPracStats(p);
   }
 }
+// 練習成績（每把槍）：開了幾槍（霰彈槍一發算一槍）、打中幾槍、爆頭幾槍、擊殺
+function pracStat(p, w) {
+  const s = (p.prac ||= {});
+  return (s[w] ||= { shots: 0, hits: 0, head: 0, kills: 0 });
+}
+function sendPracStats(p) { send(p.ws, { t: 'pstat', s: p.prac || {} }); }
 
 // 回合開始（死鬥模式只有一個「回合」）：所有人回出生點
 // 出生點用哪一組：爆破模式看攻守（0 = 防守那邊、1 = 進攻那邊），其他模式看隊伍
@@ -1151,6 +1226,7 @@ function pickSpawn(p) {
   return best;
 }
 function spawn(p) {
+  if (p.bot?.pracPt) return pracSpawn(p); // 練習場的靶子：在原本放的位置站起來
   spawnAt(p, pickSpawn(p), SPAWN_PROTECT_MS);
 }
 function spawnAt(p, s, protect) {
@@ -1662,8 +1738,10 @@ function applyDamage(p, target, dmg, headshot, weapon, now, extra = {}) {
   p.protectUntil = 0; // 攻擊就取消重生保護
   if (now < target.protectUntil) return;
   if (isZ(r)) dmg = zDamage(p, target, dmg);
-  const hadArmor = isComp(r) && !headshot && target.armor?.v > 0;
-  if (isComp(r)) dmg = armorAbsorb(target, dmg, headshot, now, WEAPONS[weapon]);
+  const armored = isComp(r) || !!r.rules.practice; // 練習場的靶子可以設定穿甲
+  const hadArmor = armored && !headshot && target.armor?.v > 0;
+  const arBefore = target.armor?.v || 0;
+  if (armored) dmg = armorAbsorb(target, dmg, headshot, now, WEAPONS[weapon]);
   // 助攻：記下每個敵人對這條命打了多少（實際扣掉的血）
   if (!isZ(r) && p.team !== target.team) {
     const log = (target.dmgLog ||= new Map());
@@ -1674,8 +1752,11 @@ function applyDamage(p, target, dmg, headshot, weapon, now, extra = {}) {
     const real = Math.min(dmg, target.hp);
     if (real > 0) { tally(p, 'dmgOut', target.id, real); tally(target, 'dmgIn', p.id, real); }
   }
+  const hpBefore = target.hp;
   target.hp = Math.max(0, target.hp - dmg);
-  send(p.ws, { t: 'hit', id: target.id, head: headshot, kill: target.hp <= 0, ar: hadArmor ? 1 : undefined });
+  // 練習場：告訴射手這一下的實際傷害（扣血、扣甲）和距離
+  const pr = r.rules.practice && !p.bot ? { dmg: hpBefore - target.hp, ar: Math.round(arBefore - (target.armor?.v || 0)), d: +Math.hypot(target.x - p.x, target.y - p.y, target.z - p.z).toFixed(1), x: +target.x.toFixed(2), y: +target.y.toFixed(2), z: +target.z.toFixed(2) } : undefined;
+  send(p.ws, { t: 'hit', id: target.id, head: headshot, kill: target.hp <= 0, ar: hadArmor ? 1 : undefined, pr });
   send(target.ws, { t: 'damaged', hp: target.hp, from: p.id, fx: p.x, fz: p.z, ar: target.armor ? Math.round(target.armor.v) : undefined });
   if (p.team !== target.team) CHAT.onDamage(p, target, now);
   if (target.bot) BOT.damaged(target, p, now);
@@ -1698,7 +1779,10 @@ function applyDamage(p, target, dmg, headshot, weapon, now, extra = {}) {
       p.cstreak = (p.cstreak || 0) + 1;
     }
   }
-  if (r.mode === 'tdm') {
+  if (r.rules.practice) {
+    target.respawnAt = now + 1200; // 靶子倒下後很快在原地站起來
+    if (!p.bot) { pracStat(p, weapon).kills++; sendPracStats(p); }
+  } else if (r.mode === 'tdm') {
     target.respawnAt = now + RESPAWN_MS;
     r.score[p.team] += 1;
   }
@@ -1834,12 +1918,19 @@ function handleShoot(p, msg) {
   p.lastHip = !!(w.hipCone && (msg.h || !isScoped));
   for (const q of r.players.values()) if (q.bot && q.team !== p.team) BOT.hear(q, p, now, w.quiet ? QUIET_HEAR : Infinity);
   if (isB(r)) BOT.mateShot(r, p, ends[0], now); // 隊友（包括真人）在開槍：附近的機器人會過去幫忙
+  if (r.rules.practice && !p.bot) {
+    // 練習成績：一發（霰彈槍一次開火）打中任何靶子就算命中，有一顆打到頭就算爆頭
+    const st = pracStat(p, w.id);
+    st.shots++;
+    if ([...dmgBy.keys()].some((q) => q.alive)) { st.hits++; if ([...dmgBy].some(([q, h]) => q.alive && h.head)) st.head++; }
+  }
   for (const [q, h] of dmgBy) {
     if (!q.alive) continue;
     const smoke = !!(r.smokes?.length && NADE.segSmoke(o, [q.x, q.y + 1.2, q.z], r.smokes, now));
     applyDamage(p, q, Math.round(h.dmg), h.head, w.id, now, { smoke });
     if (isZ(r) && q.alive && q.team === 1) zKnock(p, q, Math.min(6, h.dmg * 0.12), 200, now); // 子彈把殭屍往後推（好幾個人一起打可以壓住殭屍）
   }
+  if (r.rules.practice && !p.bot) sendPracStats(p);
 }
 
 // 重擊開始舉刀：要舉滿 windMs 才能砍下去
@@ -2188,6 +2279,7 @@ wss.on('connection', (ws) => {
       case 'pick': handlePick(p, msg); break;
       case 'req': handleReq(p, msg); break;
       case 'fund': handleFund(p, msg); break;
+      case 'prac': handlePractice(p, msg); break;
       case 'resultsDone': {
         // 玩家按「返回房間」：所有真人都回來了就不用等結算倒數
         const r = p.room;
