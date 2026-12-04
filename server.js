@@ -584,7 +584,7 @@ function handleAct(p, msg) {
   if (p.team !== r.attackTeam && b.state === 'planted' && Math.hypot(p.x - b.x, p.z - b.z) <= BOMB.defuseR && Math.abs(p.y - b.y) < 1.5) kind = 'defuse';
   if (!kind || p.actKind) return;
   if (kind === 'defuse' && [...r.players.values()].some((q) => q !== p && q.alive && q.actKind === 'defuse')) return; // 一次只能一個人拆
-  if (kind === 'plant' && p.weapon !== 'bomb') { p.weapon = 'bomb'; p.reloadUntil = 0; p.heavyAt = 0; p.adsSince = 0; } // 埋彈要拿著炸彈：自動切過去
+  if (kind === 'plant' && p.weapon !== 'bomb') { settleReload(p); p.weapon = 'bomb'; p.reloadUntil = 0; p.heavyAt = 0; p.adsSince = 0; } // 埋彈要拿著炸彈：自動切過去
   p.actKind = kind;
   p.actAt = now;
   p.actPos = [p.x, p.z];
@@ -923,7 +923,7 @@ function giveItem(p, w, ammo, at) {
     p.ammoBy[s.slot] = ammo ?? W.mag;
     if (p.weapon === s.slot) p.reloadUntil = 0;
     // 買了（撿了）主武器：直接拿在手上
-    if (s.slot === 'primary' || (s.slot === 'secondary' && !p.loadout.primary)) { p.weapon = s.slot; p.switchUntil = Date.now() + SWITCH_MS; p.reloadUntil = 0; }
+    if (s.slot === 'primary' || (s.slot === 'secondary' && !p.loadout.primary)) { settleReload(p); p.weapon = s.slot; p.switchUntil = Date.now() + SWITCH_MS; p.reloadUntil = 0; }
   }
   return null;
 }
@@ -1003,7 +1003,7 @@ function handleSell(p, msg) {
       // 買的時候換下來的那把還在地上：放回身上
       const i = b.drop ? r.drops.findIndex((d) => d.id === b.drop) : -1;
       if (i >= 0) { const d = r.drops[i]; r.drops.splice(i, 1); p.loadout[slot] = d.w; p.ammoBy[slot] = d.ammo ?? WEAPONS[d.w].mag; sendDrops(r); }
-      if (!p.loadout[p.weapon] || p.weapon === slot) { p.weapon = p.loadout.primary ? 'primary' : p.loadout.secondary ? 'secondary' : 'melee'; p.switchUntil = Date.now() + SWITCH_MS; p.reloadUntil = 0; }
+      if (!p.loadout[p.weapon] || p.weapon === slot) { settleReload(p); p.weapon = p.loadout.primary ? 'primary' : p.loadout.secondary ? 'secondary' : 'melee'; p.switchUntil = Date.now() + SWITCH_MS; p.reloadUntil = 0; }
     }
   }
   const payer = r.players.get(b.by) || p;
@@ -1568,6 +1568,12 @@ function finishReload(p, now) {
     p.reloadUntil = 0;
   }
 }
+// 換武器之前：換彈其實已經好了（或差一點點，網路延遲）就先把子彈補上，不然換回來伺服器的彈匣還是空的
+// （玩家畫面上已經裝滿，開槍卻全部不算）
+const SWITCH_RELOAD_GRACE = 150;
+function settleReload(p) {
+  if (p.reloadUntil) finishReload(p, Date.now() + SWITCH_RELOAD_GRACE);
+}
 function fullReserve(p) { return { primary: WEAPONS[p.loadout.primary].mag * ZM.reserveMags, secondary: WEAPONS[p.loadout.secondary].mag * ZM.reserveMags }; }
 function sendReserve(p) { if (p.reserve) send(p.ws, { t: 'res', res: p.reserve }); }
 function startReload(p) {
@@ -1599,6 +1605,7 @@ function switchWeapon(p, slot) {
   else if (!WPN.slotsFor(p.room?.mode, p.room?.rules.practice).includes(slot) || p.weapon === slot || !p.loadout[slot]) return;
   if (slot.startsWith('throw') && !(p.nadesLeft && p.nadesLeft[slot] > 0)) return;
   if (slot === 'melee' && p.tknifeOut) return; // 飛刀還沒撿回來
+  settleReload(p);
   p.weapon = slot;
   p.burstN = 0;
   p.reloadUntil = 0; // 換武器會中斷換彈
