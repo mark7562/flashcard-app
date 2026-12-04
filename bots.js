@@ -1111,6 +1111,8 @@ function think(p, r, now, dt, api) {
       const lg = r.mode === 'comp' && !p.loadout.primary && !(r.bomb && (r.bomb.carrier === p.id || r.bomb.state === 'planted')) && now - (b.lastSeenAt || 0) > 3000 ? lootTarget(p, r, 10) : null;
       let o = lg ? { goal: [lg.x, lg.z], look: [lg.x, lg.z] } : bombObjective(p, b, r, nav, now);
       if (!lg) o = cmdObjective(p, b, r, nav, now, o) || o; // 真人隊友的指令（有更重要的事就不理）
+      // 同一個門口短時間內已經被打死兩個隊友：先停在外面、往兇手那邊丟煙／閃光／手雷，不要排隊走出去送
+      if (!lg && !o.act && !p.actKind) { const ch = chokeHold(p, b, r, now); if (ch) o = ch; }
       // 剛被打但看不到人：先躲到掩體後面、轉頭看打過來的方向，不要繼續傻傻做任務
       const hurt = now - (b.hurtAt || 0) < 2500 && b.hurtFrom && !p.actKind;
       if (hurt || o.hold) {
@@ -1169,7 +1171,8 @@ function think(p, r, now, dt, api) {
           // 優先順序：看到敵人 > 剛被打 > 附近聽到槍聲／腳步（轉頭看聲音那邊）> 排點 > 看目標方向
           const heard = !seen && !hurt && b.alert && now - (b.heardAt || 0) < 2500;
           // 聽到附近有槍聲：停下來預瞄那個方向（時間快不夠、要去埋拆彈時只放慢）
-          const tight = r.phaseUntil - now < 20000 || (r.bomb?.state === 'planted' && (r.bomb.explodeAt || 0) - now < 15000);
+          // 站在門口（兩邊都看得到的地方）聽到聲音：邊走邊轉頭，不要停在門口瞄
+          const tight = r.phaseUntil - now < 20000 || (r.bomb?.state === 'planted' && (r.bomb.explodeAt || 0) - now < 15000) || atEntry(map, p.x, p.z, 6);
           // 對面已經全死了：不用排點、盯人、放慢，直接走（看走的方向）
           const noEnemy = ![...r.players.values()].some((q) => q.alive && q.team !== p.team);
           if (noEnemy) { if (!o.face) lookYaw = yawTo(mx, mz); b.slowK = 1; }
@@ -2161,6 +2164,15 @@ function nadeBrain(p, b, r, now, api, seeing) {
       }
     }
   }
+  if (!pick && attack && b.choke && now < b.choke.until && !b.choke.thrown && !seeing) {
+    // 門口連續被打死：煙擋住兇手的視線最好，沒有煙就閃他，再不然丟手雷
+    const s = b.choke.s, t = [s.x, s.y || 0, s.z], d = Math.hypot(s.x - p.x, s.z - p.z);
+    const sm = want(['smoke']), fl = want(['flash', 'stun']), fr = want(['frag', 'molotov']);
+    if (sm && d < 40) pick = { slot: sm, target: t };
+    else if (fl && d < 30 && flashOk(r, p, t, now, kindOf(fl))) pick = { slot: fl, target: t };
+    else if (fr && d > 8 && d < 25) pick = hurtPick(fr, t);
+    if (pick) b.choke.thrown = now + 800; // 出手要一點時間
+  }
   if (!pick && !seeing && b.lastSeen && now - b.lastSeenAt > 700 && now - b.lastSeenAt < 4000) {
     // 敵人剛躲到掩體後面（現在看不到）、距離 8～25 公尺 → 往最後看到的位置丟手雷、火焰彈、震撼彈
     // 看得到敵人的時候專心開槍，不會在空地對槍時突然切投擲物
@@ -2315,6 +2327,32 @@ function contact(r, a, v, now, weapon) {
 }
 // 隊伍記憶：隊友在哪裡被打死、兇手大概在哪（像隊友死前喊的報點，不是精確位置）
 // 這回合剩下的時間都記得（40 秒內），經過那附近會盯著那邊、從那裡出來的人反應比較快
+// 在任何一個入口（門口）附近
+function atEntry(map, x, z, rad) {
+  for (const k in map.entries || {}) for (const e of map.entries[k]) if (Math.hypot(e[0] - x, e[1] - z) < rad) return true;
+  return false;
+}
+// 進攻方（還沒埋包、時間還夠）：前面 12 公尺內有隊友 10 秒內接連（至少兩個）被同一個位置的人打死 → 停一下（最多 3.5 秒），先丟投擲物
+function chokeHold(p, b, r, now) {
+  if (b.chokeRound !== r.round) { b.chokeRound = r.round; b.chokeDone = []; b.choke = null; }
+  if (b.level === 'easy' || b.noChoke || p.team !== r.attackTeam || !r.bomb || r.bomb.state === 'planted' || r.phaseUntil - now < 30000) return null;
+  if (b.choke && now < b.choke.until) {
+    const s = b.choke.s;
+    if (!r.players.get(s.kid)?.alive || (b.choke.thrown && now - b.choke.thrown > 1800)) { b.choke.until = 0; return null; }
+    return { goal: [p.x, p.z], look: [s.x, s.z], hold: true };
+  }
+  const list = r.botPlan?.danger;
+  if (!list) return null;
+  for (const s of list) {
+    if (s.team !== p.team || s.n < 2 || now - s.t > 10000 || (b.chokeDone || []).includes(s.id)) continue;
+    const d = Math.hypot(s.vx - p.x, s.vz - p.z);
+    if (d < 3 || d > 12 || !r.players.get(s.kid)?.alive) continue;
+    (b.chokeDone ||= []).push(s.id);
+    b.choke = { s, until: now + 3500, thrown: 0 };
+    return { goal: [p.x, p.z], look: [s.x, s.z], hold: true };
+  }
+  return null;
+}
 function noteDanger(r, a, v, now, weapon) {
   const plan = r.botPlan, list = (plan.danger ||= []);
   const d = Math.hypot(a.x - v.x, a.z - v.z), e = Math.max(2, d * 0.12);
