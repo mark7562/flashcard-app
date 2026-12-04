@@ -1334,6 +1334,10 @@ function runSpeed(q) {
   const h = q.history, n = h?.length || 0;
   return n >= 3 ? Math.hypot(h[n - 1].x - h[n - 3].x, h[n - 1].z - h[n - 3].z) / Math.max(0.05, (h[n - 1].t - h[n - 3].t) / 1000) : 0;
 }
+// 炸彈被煙蓋住了嗎（煙的半徑會先變大再變小）
+function bombSmoked(r, bomb, now) {
+  return !!r.smokes?.some((sm) => Math.hypot(sm.x - bomb.x, sm.z - bomb.z) < NADE.smokeRadius(sm, now) - 0.8);
+}
 function nearPt(nav, x, z, r) {
   for (let i = 0; i < 20; i++) {
     const a = Math.random() * Math.PI * 2, d = Math.random() * r;
@@ -1667,7 +1671,8 @@ function bombObjective(p, b, r, nav, now) {
     const d = Math.hypot(T.x - p.x, T.z - p.z);
     if (!T.known) return { goal: [T.x, T.z], look: [T.x + (T.x - p.x), T.z + (T.z - p.z)] };
     const lastChance = left < (p.dkit ? WPN.ECON.kit.ms : 6000) + 3000; // 快爆了就不管了，硬拆
-    if (d < 1.3 && !lastChance && !noEnemy && !p.actKind && now - (b.hurtAt || 0) < 2000) // 自己正在被打才停（隊友在旁邊交火不影響）
+    const smoked = bombSmoked(r, bomb, now); // 包被煙蓋住：對面看不到我，被亂槍打到也繼續拆
+    if (d < 1.3 && !lastChance && !noEnemy && !smoked && !p.actKind && now - (b.hurtAt || 0) < 2000) // 自己正在被打才停（隊友在旁邊交火不影響）
       return { goal: [p.x, p.z], look: b.hurtFrom || [s.c[0], s.c[1] + 15], hold: true };
     return { goal: [T.x, T.z], look: [s.c[0], s.c[1] + 15], act: d < 1.3 ? 'defuse' : null, pick: true }; // 一定要走到炸彈旁邊
   }
@@ -2201,6 +2206,12 @@ function nadeBrain(p, b, r, now, api, seeing) {
       // 火的半徑 3 公尺：守包的隊友站在包旁邊 3.6 公尺外就不會被燒（站在火裡的人自己會走出去）
       const t = [bomb.x, bomb.y, bomb.z];
       pick = matesNear(r, p, t, NADE.NADES.molotov.radius + 0.6) ? null : { slot: want(['molotov']), target: t };
+    } else if (!attack && b.level !== 'easy' && want(['smoke']) && !bombSmoked(r, bomb, now) && ![...r.players.values()].some((q) => q !== p && q.alive && q.team === p.team && q.bot?.throwing)
+      && ((r.bombIntel?.known && r.bombIntel.at === bomb.plantedAt) || !segmentBlocked(eye, [bomb.x, bomb.y + 0.4, bomb.z], map.boxes)) // 知道包在哪、或親眼看到包
+      && (() => { const d = Math.hypot(bomb.x - p.x, bomb.z - p.z); const al = [0, 0]; for (const q of r.players.values()) if (q.alive) al[q.team === p.team ? 0 : 1]++;
+        return d > 7 && d < 26 && al[1] > 0 && (al[1] >= al[0] || (bomb.explodeAt || r.phaseUntil) - now < 20000); })()) {
+      // 煙霧強拆：打不贏（人比較少）或時間不多 → 煙丟在包上，一個人進去硬拆（煙裡的火會被蓋掉）
+      pick = { slot: want(['smoke']), target: [bomb.x, bomb.y, bomb.z] }; // 丟不到（沒有路線）就等一下再試
     } else if (!attack && b.rallyPt && Math.hypot(b.rallyPt[0] - p.x, b.rallyPt[1] - p.z) < 6) {
       // 回防前：對炸彈附近丟煙、閃光（閃光閃守包的人，不閃到一起回防的隊友）
       const slot = want(['smoke', 'flash', 'stun']);
