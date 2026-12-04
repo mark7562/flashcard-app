@@ -1327,6 +1327,7 @@ function pointIn(nav, s) {
   }
   return s.c;
 }
+const ANCHOR_USE = +(process.env.ANCHOR_USE ?? 0.65); // 守點劇本：每回合照劇本的機率
 // 最近的水平速度（公尺／秒）：超過 3.8 就是在跑（聽得到腳步聲）
 function runSpeed(q) {
   const h = q.history, n = h?.length || 0;
@@ -1562,10 +1563,13 @@ function bombObjective(p, b, r, nav, now) {
       // 守點劇本：這個區域第 1 個人站主架位、第 2 個人站副架位（中路只有一個人時隨機一邊）；新手不照劇本
       const an = b.level !== 'easy' && !b.retakeHold && map.anchors?.[b.role];
       if (an?.length) {
-        if (plan.anchorRound !== r.round) { plan.anchorRound = r.round; plan.anchorN = {}; plan.anchorOff = Math.floor(Math.random() * 2); }
+        // 大約 2/3 的回合照劇本，其他回合照舊隨機站（不會每回合都一樣，被背起來）
+        if (plan.anchorRound !== r.round) { plan.anchorRound = r.round; plan.anchorN = {}; plan.anchorOff = Math.floor(Math.random() * 2); plan.anchorUse = Math.random() < ANCHOR_USE; plan.anchorAlt = {}; }
         const i = plan.anchorN[b.role] = (plan.anchorN[b.role] || 0) + 1;
-        if (i <= an.length) {
-          b.anchor = an[(i - 1 + (b.role === 'mid' ? plan.anchorOff : 0)) % an.length];
+        if (plan.anchorUse && i <= an.length) {
+          const slot = an[(i - 1 + (b.role === 'mid' ? plan.anchorOff : 0)) % an.length];
+          const key = b.role + i;
+          b.anchor = Array.isArray(slot) ? slot[plan.anchorAlt[key] ??= Math.floor(Math.random() * slot.length)] : slot;
           b.holdPt = nearPt(nav, b.anchor.p[0], b.anchor.p[1], 0.3);
         }
       }
