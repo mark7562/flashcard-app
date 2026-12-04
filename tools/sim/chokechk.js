@@ -25,5 +25,6 @@ for (let g = 0; g < +(process.argv[2] || 4); g++) {
   }
   for (const e of r.roundLog) e.side === 'attack' ? o.A++ : o.D++;
   S.rooms.delete(r.code);
+  if (process.env.PROG) ol(`${g + 1} 場`, JSON.stringify(o)); // 每場印一次目前累計，跑到一半也能看
 }
 ol(MAPN, LV, JSON.stringify(o));
