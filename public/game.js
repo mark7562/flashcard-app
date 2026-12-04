@@ -361,7 +361,7 @@ function releaseNade() {
     const { o, d } = nadeLaunch(h.far);
     send({ t: 'throw', far: h.far ? 1 : 0, d: d.map((v) => +v.toFixed(4)), o: o.map((v) => +v.toFixed(3)) });
     views.nadeThrow(performance.now(), !h.far);
-    me.nadesLeft[h.slot] -= 1;
+    if (!room?.rules?.practice) me.nadesLeft[h.slot] -= 1; // 練習場：道具無限
     me.firedSince = true;
     me.lastShot = performance.now();
     updateAmmo();
@@ -2046,6 +2046,7 @@ function updateMatchbar(now) {
   const pracOn = !!room.rules?.practice && !replay;
   if ($('pracBar').classList.contains('hidden') === pracOn) { $('pracBar').classList.toggle('hidden', !pracOn); if (pracOn) { updatePracBar(); renderPracStats(pracStatsLast); } }
   if (pracOn) updatePracFloats();
+  else if (pracFloats.length || pracTags.size) { for (const f of pracFloats) f.el.remove(); pracFloats.length = 0; for (const el of pracTags.values()) el.remove(); pracTags.clear(); }
   const left = Math.max(0, roomDeadline - now);
   const sec = Math.ceil(left / 1000);
   $('mbTime').textContent = room.rules?.practice ? '練習' : `${Math.floor(sec / 60)}:${String(sec % 60).padStart(2, '0')}`;
@@ -2441,6 +2442,9 @@ function handle(m) {
         if (me.lastHeavy && HIT_STOP[mw]) { views.hitStop(performance.now(), HIT_STOP[mw]); shake = Math.max(shake, HIT_STOP[mw] / 250); }
       }
       if (!m.kill) playHit(m.head); // 打死的聲音在擊殺訊息那邊播
+      break;
+    case 'pnade':
+      pracNade(m);
       break;
     case 'pstat':
       renderPracStats(m.s);
@@ -3353,27 +3357,80 @@ function renderPracStats(s) {
 }
 const pracFloats = [];
 const pfV = new THREE.Vector3();
+const NADE_ZH = { frag: '手榴彈', molotov: '火焰彈', flash: '閃光彈' };
 function pracFloat(pr, head, kill) {
-  const el = document.createElement('div');
-  el.className = 'pfloat' + (head ? ' head' : '') + (kill ? ' kill' : '');
-  el.innerHTML = `${head ? '爆頭 ' : ''}${pr.dmg}${pr.ar > 0 ? `<small>甲 -${pr.ar}</small>` : ''}<small>${pr.d}m</small>`;
-  $('pracFloats').appendChild(el);
+  const now = performance.now();
+  // 火焰彈每 0.25 秒燒一下：同一個靶子合成一個數字往上加，不要冒一整串
+  if (pr.w === 'molotov') {
+    const f = pracFloats.find((g) => g.burn === pr.id && now - g.at < 1200);
+    if (f) { f.sum += pr.dmg; f.el.innerHTML = `燒 ${f.sum}`; f.el.classList.toggle('kill', !!kill); f.at = now; return; }
+    addPracFloat(pr.x, pr.y + 2, pr.z, `燒 ${pr.dmg}`, 'burn' + (kill ? ' kill' : ''), 1600, { burn: pr.id, sum: pr.dmg });
+    return;
+  }
+  const tag = pr.w === 'frag' ? '手榴彈 ' : head ? '爆頭 ' : '';
   // 同一個靶子連續打中：數字往上疊，不要全部擠在一起
-  const stack = pracFloats.filter((f) => Math.hypot(f.x - pr.x, f.z - pr.z) < 0.5 && performance.now() - f.at < 900).length;
-  pracFloats.push({ el, x: pr.x + (Math.random() - 0.5) * 0.3, y: pr.y + 2 + stack * 0.28, z: pr.z, at: performance.now() });
-  if (pracFloats.length > 30) pracFloats.shift().el.remove();
+  const stack = pracFloats.filter((f) => Math.hypot(f.x - pr.x, f.z - pr.z) < 0.5 && now - f.at < 900).length;
+  addPracFloat(pr.x + (Math.random() - 0.5) * 0.3, pr.y + 2 + stack * 0.28, pr.z,
+    `${tag}${pr.dmg}${pr.ar > 0 ? `<small>甲 -${pr.ar}</small>` : ''}<small>${pr.d}m</small>`, (head ? 'head' : '') + (kill ? ' kill' : ''), 1600);
+}
+function addPracFloat(x, y, z, html, cls, life, extra) {
+  const el = document.createElement('div');
+  el.className = 'pfloat ' + (cls || '');
+  el.innerHTML = html;
+  $('pracFloats').appendChild(el);
+  pracFloats.push({ el, x, y, z, at: performance.now(), life, ...extra });
+  if (pracFloats.length > 40) pracFloats.shift().el.remove();
+}
+// 道具丟完的結果：閃光彈在每個靶子頭上標閃多久；手榴彈／火焰彈顯示總共炸到／燒到多少
+function pracNade(m) {
+  if (m.kind === 'flash') {
+    let full = 0, side = 0, none = 0;
+    for (const [x, y, z, ms, f] of m.res || []) {
+      if (ms <= 0) none++; else if (f) full++; else side++;
+      const txt = ms <= 0 ? '沒閃到' : `${f ? '全白' : '側閃'} ${(ms / 1000).toFixed(1)}s`;
+      addPracFloat(x, y + 2.1, z, txt, ms <= 0 ? 'miss' : f ? 'flash' : 'side', 3000);
+    }
+    toast(m.res?.length ? `閃光彈：全白 ${full}・側閃 ${side}・沒閃到 ${none}` : '閃光彈：30 公尺內沒有靶子');
+  } else {
+    const name = NADE_ZH[m.kind] || '';
+    toast(m.hit ? `${name}：${m.kind === 'molotov' ? '燒到' : '炸到'} ${m.hit} 個・共 ${m.dmg} 傷害${m.kills ? `・倒 ${m.kills} 個` : ''}` : `${name}：沒有${m.kind === 'molotov' ? '燒到' : '炸到'}靶子`);
+  }
+}
+// 靶子頭上一直顯示的狀態（現在只有「被煙擋住」）
+const pracTags = new Map();
+function updatePracTags(now) {
+  const smokes = effects.smokeList(), seen = new Set();
+  if (smokes.length) {
+    const o = [camera.position.x, camera.position.y, camera.position.z];
+    for (const [id, r] of remotes) {
+      if (!r.alive || r.corpse || r.team === me.team) continue;
+      const g = r.group.position;
+      // 牆沒擋住、但煙擋住了 → 對方看不到你、你也看不到它
+      const pts = [1.6, 1.05, 0.4].map((h) => [g.x, g.y + h, g.z]).filter((t) => !segBlocked(o, t));
+      if (!pts.length || pts.some((t) => !NADE.segSmoke(o, t, smokes, now))) continue;
+      seen.add(id);
+      let el = pracTags.get(id);
+      if (!el) { el = document.createElement('div'); el.className = 'pfloat ptag smoke'; el.textContent = '煙擋住'; $('pracFloats').appendChild(el); pracTags.set(id, el); }
+      pfV.set(g.x, g.y + 2.3, g.z).project(camera);
+      const vis = pfV.z < 1 && Math.abs(pfV.x) < 1.1 && Math.abs(pfV.y) < 1.1;
+      el.style.display = vis ? '' : 'none';
+      if (vis) el.style.transform = `translate(${((pfV.x + 1) / 2) * innerWidth}px, ${((1 - pfV.y) / 2) * innerHeight}px) translate(-50%, -100%)`;
+    }
+  }
+  for (const [id, el] of pracTags) if (!seen.has(id)) { el.remove(); pracTags.delete(id); }
 }
 function updatePracFloats() {
   const now = performance.now(), W = innerWidth, H = innerHeight;
+  updatePracTags(now);
   for (let i = pracFloats.length - 1; i >= 0; i--) {
-    const f = pracFloats[i], age = (now - f.at) / 1000;
-    if (age > 1.6) { f.el.remove(); pracFloats.splice(i, 1); continue; }
-    pfV.set(f.x, f.y + age * 0.5, f.z).project(camera);
+    const f = pracFloats[i], life = f.life / 1000, age = (now - f.at) / 1000;
+    if (age > life) { f.el.remove(); pracFloats.splice(i, 1); continue; }
+    pfV.set(f.x, f.y + Math.min(age, 1.6) * 0.5, f.z).project(camera);
     const vis = pfV.z < 1 && Math.abs(pfV.x) < 1.1 && Math.abs(pfV.y) < 1.1;
     f.el.style.display = vis ? '' : 'none';
     if (!vis) continue;
     f.el.style.transform = `translate(${((pfV.x + 1) / 2) * W}px, ${((1 - pfV.y) / 2) * H}px) translate(-50%, -100%)`;
-    f.el.style.opacity = String(Math.min(1, (1.6 - age) / 0.5));
+    f.el.style.opacity = String(Math.min(1, (life - age) / 0.5));
   }
 }
 function frame() {

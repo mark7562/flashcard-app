@@ -1603,7 +1603,7 @@ function handleThrow(p, msg) {
   if (!d) return;
   const kind = p.loadout[slot];
   if (!NADE.NADES[kind]) return;
-  p.nadesLeft[slot] -= 1;
+  if (!r.rules.practice) p.nadesLeft[slot] -= 1; // 練習場：道具無限
   if (isComp(r)) {
     // 爆破競賽：丟掉就沒了，那一格空出來（可以撿別人的）；手上先換回槍（客戶端等一下也會切回來）
     p.loadout[slot] = null; r.econDirty = true;
@@ -1639,9 +1639,13 @@ function detonate(r, n, now) {
       if (!q.alive) continue;
       const d = Math.hypot(q.x - x, q.y + 1 - y, q.z - z);
       if (d >= cfg.radius || !los(r, [x, y + 0.2, z], [q.x, q.y + 1, q.z])) continue;
+      const hp0 = q.hp;
       nadeDamage(r, owner, n.owner, q, Math.round(cfg.dmg * (1 - d / cfg.radius)), 'frag', now);
+      if (q.bot?.dummy) { ev.pHit = (ev.pHit || 0) + 1; ev.pDmg = (ev.pDmg || 0) + hp0 - Math.max(0, q.hp); if (!q.alive) ev.pKill = (ev.pKill || 0) + 1; }
       if (r.phase !== 'live') break;
     }
+    if (r.rules.practice && owner && !owner.bot) send(owner.ws, { t: 'pnade', kind: 'frag', hit: ev.pHit || 0, dmg: ev.pDmg || 0, kills: ev.pKill || 0 });
+    delete ev.pHit; delete ev.pDmg; delete ev.pKill;
     // 手榴彈把附近的煙暫時炸開
     for (const sm of r.smokes) if (Math.hypot(sm.x - x, sm.z - z) < NADE.NADES.smoke.radius + 2) { sm.gapUntil = now + NADE.NADES.smoke.clearMs; ev.clear = (ev.clear || []).concat(sm.id); }
   } else if (n.kind === 'flash') {
@@ -1654,6 +1658,16 @@ function detonate(r, n, now) {
       if (full) q.bot.blindUntil = now + ms;
       else q.bot.sideBlind = { until: now + ms, yaw: Math.atan2(-(x - q.x), -(z - q.z)) };
       r.stats?.flashed?.(owner, q, ms, full);
+    }
+    // 練習場：告訴丟的人閃到哪些靶子、閃多久（範圍內沒閃到的也列出來）
+    if (r.rules.practice && owner && !owner.bot) {
+      const res = [];
+      for (const q of pracTargets(r)) {
+        if (!q.alive || Math.hypot(q.x - x, q.y + 1.6 - y, q.z - z) > cfg.range) continue;
+        const [ms, full] = flashMs(r, q, x, y, z);
+        res.push([+q.x.toFixed(2), +q.y.toFixed(2), +q.z.toFixed(2), ms, full ? 1 : 0, q.id]);
+      }
+      send(owner.ws, { t: 'pnade', kind: 'flash', res });
     }
   } else if (n.kind === 'smoke') {
     const sm = { id: n.nid, x, y: Math.max(0, y - 0.1), z, at: now, team: owner ? owner.team : null }; // team：機器人分得出是不是敵人丟的煙
@@ -1705,13 +1719,21 @@ function nadeTick(r, now) {
   const mc = NADE.NADES.molotov;
   for (let i = r.fires.length - 1; i >= 0; i--) {
     const f = r.fires[i];
-    if (now >= f.until) { r.fires.splice(i, 1); continue; }
+    if (now >= f.until) {
+      r.fires.splice(i, 1);
+      // 練習場：火燒完，告訴丟的人總共燒到幾個、多少傷害
+      const o = r.rules.practice && r.players.get(f.owner);
+      if (o && !o.bot) send(o.ws, { t: 'pnade', kind: 'molotov', hit: f.pd?.size || 0, dmg: [...(f.pd?.values() || [])].reduce((a, b) => a + b, 0), kills: f.pk || 0 });
+      continue;
+    }
     if (now < f.next) continue;
     f.next = now + mc.tickMs;
     const owner = r.players.get(f.owner);
     for (const q of r.players.values()) {
       if (!q.alive || Math.hypot(q.x - f.x, q.z - f.z) > mc.radius || Math.abs(q.y - f.y) > 1.2) continue;
+      const hp0 = q.hp;
       nadeDamage(r, owner, f.owner, q, mc.tickDmg, 'molotov', now);
+      if (r.rules.practice && q.bot?.dummy) { (f.pd ||= new Map()).set(q.id, (f.pd.get(q.id) || 0) + hp0 - Math.max(0, q.hp)); if (!q.alive) f.pk = (f.pk || 0) + 1; }
       if (r.phase !== 'live') return;
     }
   }
@@ -1755,7 +1777,7 @@ function applyDamage(p, target, dmg, headshot, weapon, now, extra = {}) {
   const hpBefore = target.hp;
   target.hp = Math.max(0, target.hp - dmg);
   // 練習場：告訴射手這一下的實際傷害（扣血、扣甲）和距離
-  const pr = r.rules.practice && !p.bot ? { dmg: hpBefore - target.hp, ar: Math.round(arBefore - (target.armor?.v || 0)), d: +Math.hypot(target.x - p.x, target.y - p.y, target.z - p.z).toFixed(1), x: +target.x.toFixed(2), y: +target.y.toFixed(2), z: +target.z.toFixed(2) } : undefined;
+  const pr = r.rules.practice && !p.bot ? { dmg: hpBefore - target.hp, ar: Math.round(arBefore - (target.armor?.v || 0)), d: +Math.hypot(target.x - p.x, target.y - p.y, target.z - p.z).toFixed(1), x: +target.x.toFixed(2), y: +target.y.toFixed(2), z: +target.z.toFixed(2), w: weapon, id: target.id } : undefined;
   send(p.ws, { t: 'hit', id: target.id, head: headshot, kill: target.hp <= 0, ar: hadArmor ? 1 : undefined, pr });
   send(target.ws, { t: 'damaged', hp: target.hp, from: p.id, fx: p.x, fz: p.z, ar: target.armor ? Math.round(target.armor.v) : undefined });
   if (p.team !== target.team) CHAT.onDamage(p, target, now);

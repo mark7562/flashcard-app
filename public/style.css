@@ -1085,3 +1085,9 @@ body.touch #pracStats .ps-sum { display: block; }
 .pfloat.head { color: #ffbe0b; font-size: 16px; }
 .pfloat.kill { color: #ff4d6d; }
 .pfloat small { font-size: 11px; font-weight: 600; color: #cfd6ff; margin-left: 4px; }
+.pfloat.burn { color: #ff8c42; }
+.pfloat.flash { color: #fff27a; font-size: 15px; }
+.pfloat.side { color: #ffe0a3; }
+.pfloat.miss { color: #9aa3b8; font-size: 12px; }
+.pfloat.ptag { font-size: 12px; padding: 1px 6px; border-radius: 6px; background: rgba(20, 24, 36, 0.6); }
+.pfloat.ptag.smoke { color: #d7dbe6; }
