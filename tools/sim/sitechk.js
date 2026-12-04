@@ -1,28 +1,27 @@
-// 爆破地圖改動的對照：攻方回合勝率、在哪個包點下包（各點的攻方勝率）、下包前攻方死在 A 連接道附近的次數
-// 用法：MAPN=metro LV=hard node tools/sim/sitechk.js 場數
+// 分包點看攻守：電腦這回合打哪個點、什麼打法 → 下包率、攻方勝率；再記雙方下包前的死亡位置（給 mapsvg 畫熱點）
+// 用法：MAPN=metro LV=hard PROG=1 OUT=檔名前綴 node tools/sim/sitechk.js 場數
 let fake = 1e12; Date.now = () => fake; process.env.PORT = 0;
 const ol = console.log; console.log = () => {};
-const S = require(__dirname + '/../../server.js');
+const S = require(process.cwd() + '/server.js');
+const fs = require('fs');
 const MAPN = process.env.MAPN || 'metro', LV = process.env.LV || 'normal';
-const o = { A: 0, D: 0, plantA: 0, plantB: 0, winA: 0, winB: 0, atkDeaths: 0, conn: 0, connDoor: 0, defDeaths: 0 };
-const inConn = (x, z) => x > -26 && x < -14 && z > -23 && z < -17;
-const nearDoor = (x, z) => x > -32 && x < -24 && z > -24 && z < -16;
+const o = { site: {}, type: {}, plantAt: {} }, dpA = [], dpD = [];
+const add = (m, k, f) => { const e = m[k] || (m[k] = { n: 0, plant: 0, win: 0 }); e.n++; if (f.planted) e.plant++; if (f.win) e.win++; };
 for (let g = 0; g < +(process.argv[2] || 4); g++) {
   const r = S.simRoom('comp', MAPN, LV, LV, 5, {}); S.startMatch(r);
-  const was = new Map(); let site = '', seen = 0;
-  for (let i = 0; i < 20 * 60 * 120 && r.state === 'playing'; i++) { fake += S.TICK_MS; S.tick();
-    if (r.bomb?.state === 'planted') site = r.bomb.site;
-    for (const q of r.players.values()) {
-      const w = was.get(q.id); was.set(q.id, q.alive);
-      if (!(w && !q.alive && r.phase === 'live' && r.bomb?.state !== 'planted')) continue;
-      if (q.team !== r.attackTeam) { o.defDeaths++; continue; }
-      o.atkDeaths++; if (inConn(q.x, q.z)) o.conn++; if (nearDoor(q.x, q.z)) o.connDoor++;
+  r.stats = { kill(p, t) { if (r.phase !== 'live' || (r.bomb && r.bomb.state === 'planted')) return; (t.team === r.attackTeam ? dpA : dpD).push([+t.x.toFixed(1), +t.z.toFixed(1)]); } };
+  let seen = 0;
+  for (let i = 0; i < 20 * 60 * 120 && r.state === 'playing'; i++) {
+    fake += S.TICK_MS; S.tick();
+    if (r.roundLog.length > seen) {
+      const e = r.roundLog[seen++], plan = r.botPlan || {}, f = { planted: e.planted, win: e.side === 'attack' };
+      add(o.site, '打' + (plan.site || '?'), f); add(o.type, plan.type || '?', f);
+      if (e.planted && r.bomb?.site) { const k = '下在' + r.bomb.site; o.plantAt[k] = o.plantAt[k] || { n: 0, win: 0 }; o.plantAt[k].n++; if (f.win) o.plantAt[k].win++; }
     }
-    while (seen < r.roundLog.length) { const e = r.roundLog[seen++];
-      if (site === 'A') { o.plantA++; if (e.side === 'attack') o.winA++; } else if (site === 'B') { o.plantB++; if (e.side === 'attack') o.winB++; }
-      site = ''; }
   }
-  for (const e of r.roundLog) e.side === 'attack' ? o.A++ : o.D++;
   S.rooms.delete(r.code);
+  if (process.env.PROG) ol(`${g + 1} 場`, JSON.stringify(o.site));
 }
-ol(JSON.stringify(o));
+const pct = (a, b) => b ? (100 * a / b).toFixed(1) + '%' : '-';
+for (const [name, m] of Object.entries(o)) for (const [k, e] of Object.entries(m)) ol(MAPN, LV, name, k, 'n=' + e.n, e.plant !== undefined ? '下包率 ' + pct(e.plant, e.n) : '', '攻方勝 ' + pct(e.win, e.n));
+if (process.env.OUT) { fs.writeFileSync(process.env.OUT + '-atk.json', JSON.stringify({ atk: dpA })); fs.writeFileSync(process.env.OUT + '-def.json', JSON.stringify({ atk: dpD })); }
