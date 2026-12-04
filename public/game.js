@@ -49,7 +49,7 @@ const haveBomb = () => isBomb() && room?.bomb?.st === 'carried' && room.bomb.car
 const slotWid = (slot) => (slot === 'bomb' ? 'c4' : me.kit[slot]);
 const ROLE_NAMES = { human: '人類', zombie: '殭屍', mother: '母體殭屍', hero: '英雄' };
 function sleeveColor() { return zombieRole(me.role) ? 0x3f6a2e : me.role === 'hero' ? 0xd9a520 : MAP.teams[me.team].color; }
-function slotList() { return haveBomb() || me.weapon === 'bomb' ? ['bomb', ...WPN.slotsFor(room?.mode)] : WPN.slotsFor(room?.mode); }
+function slotList() { const s = WPN.slotsFor(room?.mode, room?.rules?.practice); return haveBomb() || me.weapon === 'bomb' ? ['bomb', ...s] : s; }
 function slotUsable(slot) {
   if (slot === 'bomb') return haveBomb();
   if (!me.kit[slot]) return false; // 爆破競賽：這格是空的
@@ -3439,7 +3439,7 @@ function updatePracTags(now) {
   for (const [id, t] of pracTags) {
     const g = remotes.get(id)?.group.position;
     if (!g) continue;
-    pfV.set(g.x, g.y + 2.3, g.z).project(camera);
+    pfV.set(g.x, g.y + 2.65, g.z).project(camera);
     const vis = pfV.z < 1 && Math.abs(pfV.x) < 1.1 && Math.abs(pfV.y) < 1.1;
     t.el.style.display = vis ? '' : 'none';
     if (vis) t.el.style.transform = `translate(${((pfV.x + 1) / 2) * innerWidth}px, ${((1 - pfV.y) / 2) * innerHeight}px) translate(-50%, -100%)`;

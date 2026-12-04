@@ -2327,7 +2327,10 @@ function contact(r, a, v, now, weapon) {
 // 隊伍記憶：隊友在哪裡被打死、兇手大概在哪（像隊友死前喊的報點，不是精確位置）
 // 這回合剩下的時間都記得（40 秒內），經過那附近會盯著那邊、從那裡出來的人反應比較快
 // 進攻方（還沒埋包、時間還夠）：前面 12 公尺內有隊友 10 秒內接連（至少兩個）被同一個位置的人打死 → 停一下（最多 3.5 秒），先丟投擲物
+// 先關掉：確認模擬看不出效果（沙漠普通的接連送死還變多），程式留著之後再改。模擬用 FLAG=chokeOn 可以打開
+const CHOKE_ON = false;
 function chokeHold(p, b, r, now) {
+  if (!CHOKE_ON && !b.chokeOn) return null;
   if (b.chokeRound !== r.round) { b.chokeRound = r.round; b.chokeDone = []; b.choke = null; }
   if (b.level === 'easy' || b.noChoke || p.team !== r.attackTeam || !r.bomb || r.bomb.state === 'planted' || r.phaseUntil - now < 30000) return null;
   if (b.choke && now < b.choke.until) {

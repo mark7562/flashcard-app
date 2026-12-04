@@ -291,7 +291,7 @@
     for (const k of ['primary', 'secondary']) if (out[k]) out[k] = forSide(out[k], atk);
     return out;
   }
-  const slotsFor = (mode) => (isBombMode(mode) ? BOMB_SLOTS : HAND_SLOTS);
+  const slotsFor = (mode, practice) => (isBombMode(mode) || practice ? BOMB_SLOTS : HAND_SLOTS); // 練習場也能拿投擲物
 
   // ---------- 爆破競賽：經濟系統 ----------
   // price：價格  reward：用它擊殺敵人拿到的錢（便宜的槍獎金高，讓存錢局也有翻盤的機會）

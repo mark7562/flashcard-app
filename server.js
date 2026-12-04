@@ -1552,7 +1552,7 @@ function leaveBombSlot(p) {
 }
 function switchWeapon(p, slot) {
   if (slot === 'bomb') { if (!hasBomb(p) || p.weapon === 'bomb') return; }
-  else if (!WPN.slotsFor(p.room?.mode).includes(slot) || p.weapon === slot || !p.loadout[slot]) return;
+  else if (!WPN.slotsFor(p.room?.mode, p.room?.rules.practice).includes(slot) || p.weapon === slot || !p.loadout[slot]) return;
   if (slot.startsWith('throw') && !(p.nadesLeft && p.nadesLeft[slot] > 0)) return;
   if (slot === 'melee' && p.tknifeOut) return; // 飛刀還沒撿回來
   p.weapon = slot;
@@ -1596,7 +1596,7 @@ let nadeSeq = 0;
 function handleThrow(p, msg) {
   const r = p.room;
   const now = Date.now();
-  if (!r || !isB(r) || r.state !== 'playing' || r.phase !== 'live' || !p.alive) return;
+  if (!r || !(isB(r) || r.rules.practice) || r.state !== 'playing' || r.phase !== 'live' || !p.alive) return; // 練習場也能丟
   const slot = p.weapon;
   if (!slot.startsWith('throw') || !(p.nadesLeft[slot] > 0) || now < p.switchUntil || now - p.lastShot < 400) return;
   const d = aimDir(msg);
@@ -2361,7 +2361,12 @@ function tick() {
       if (now >= r.phaseUntil) goLive(r);
     } else if (r.mode === 'tdm') {
       for (const p of r.players.values()) {
-        if (!p.alive && p.respawnAt && now >= p.respawnAt) spawn(p);
+        if (!p.alive && p.respawnAt && now >= p.respawnAt) {
+          // 練習場：靶子的位置還在燒，等火熄了再站起來（不然會一直被同一把火燒死）
+          const pt = p.bot?.pracPt;
+          if (pt && r.fires.some((f) => Math.hypot(f.x - pt[0], f.z - pt[2]) < NADE.NADES.molotov.radius + 0.5)) p.respawnAt = now + 300;
+          else spawn(p);
+        }
       }
       if (now >= r.endsAt) {
         endMatch(r, r.score[0] === r.score[1] ? -1 : r.score[0] > r.score[1] ? 0 : 1);
@@ -2411,7 +2416,7 @@ function tick() {
       bombTick(r, now);
       if (r.state === 'playing' && r.phase === 'live') nadeTick(r, now);
       if (r.state !== 'playing') continue;
-    }
+    } else if (r.rules.practice && r.state === 'playing' && r.phase === 'live') nadeTick(r, now);
 
     // 機器人思考
     const api = { shoot: handleShoot, melee: handleMelee, reload: startReload, switchTo: switchWeapon, finishReload, act: handleAct, throwNade: handleThrow,
