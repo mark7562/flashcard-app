@@ -326,7 +326,8 @@ class Heap {
 }
 
 // A* 尋路：回傳路徑點 [x, z, 高度, 動作]（動作 1 = 要跳上去）
-function findPath(nav, sx, sz, sy, gx, gz) {
+// pen(k)：額外成本（每走一格乘上去的倍數，0 = 沒有），用來避開危險的路
+function findPath(nav, sx, sz, sy, gx, gz, pen = null, maxExp = 20000) {
   const start = nearestCell(nav, sx, sz, sy), goal = nearestCell(nav, gx, gz);
   if (start < 0 || goal < 0) return null;
   if (start === goal) return [[...centerOf(nav, goal), 0]];
@@ -337,7 +338,8 @@ function findPath(nav, sx, sz, sy, gx, gz) {
   const closed = new Uint8Array(NN);
   const open = new Heap();
   const gi = goal % nav.N, gj = (goal - gi) / nav.N;
-  const hfn = (k) => { const i = k % nav.N, j = (k - i) / nav.N; return Math.hypot(i - gi, j - gj); };
+  const hw = pen ? 1.6 : 1; // 有額外成本時：估計值放大一點，搜尋比較快（路不一定最短，但夠好）
+  const hfn = (k) => { const i = k % nav.N, j = (k - i) / nav.N; return Math.hypot(i - gi, j - gj) * hw; };
   g[start] = 0;
   open.push(start, hfn(start));
   let found = false, expanded = 0;
@@ -346,10 +348,10 @@ function findPath(nav, sx, sz, sy, gx, gz) {
     if (closed[cur]) continue;
     if (cur === goal) { found = true; break; }
     closed[cur] = 1;
-    if (++expanded > 20000) break;
+    if (++expanded > maxExp) break;
     forNeighbors(nav, cur, (n, cost, act) => {
       if (closed[n]) return;
-      const ng = g[cur] + cost;
+      const ng = g[cur] + cost * (pen ? 1 + pen(n) : 1);
       if (ng < g[n]) { g[n] = ng; came[n] = cur; how[n] = act; open.push(n, ng + hfn(n)); }
     });
   }
@@ -408,6 +410,13 @@ function resetBrain(b) {
 }
 function setGoal(p, b, nav, x, z) {
   b.path = findPath(nav, p.x, p.z, p.y, x, z);
+  // 先照一般的路找；這條路會在危險視線裡走超過 5 公尺才找繞路版本（繞路的搜尋比較慢，不要每次都算）
+  const pen = b.path && dangerPen(p, b, nav);
+  const gk = Math.round(x) + ',' + Math.round(z), now = Date.now();
+  if (pen && !(b.altFail === gk && now - b.altFailAt < 3000) && exposedLen(nav, p, b.path, pen) > 5) {
+    const alt = findPath(nav, p.x, p.z, p.y, x, z, pen, 8000);
+    if (alt) { b.path = alt; p.room?.stats?.penOk?.(); } else { b.altFail = gk; b.altFailAt = now; p.room?.stats?.penFail?.(); } // 找不到繞路：3 秒內同一個目標不再找
+  }
   b.pathIdx = 0;
   b.goal = [x, z];
 }
@@ -1165,7 +1174,11 @@ function think(p, r, now, dt, api) {
           if (fightWatch && !hurt && !tight) { lookYaw = yawTo(fightWatch[0] - p.x, fightWatch[1] - p.z); b.slowK = 0.4; } // 剛交火的地方：慢慢走、槍口對著那邊
           else if (heard) { lookYaw = yawTo(b.alert[0] - p.x, b.alert[1] - p.z); b.slowK = now < (b.alertHold || 0) && !tight ? 0.08 : 0.75; }
           else if (smokeWatch && !hurt) { lookYaw = yawTo(smokeWatch[0] - p.x, smokeWatch[2] - p.z); b.slowK = 0.75; } // 邊走邊盯著敵人的煙
-          else if (dangerWatch && !hurt) { lookYaw = yawTo(dangerWatch.x - p.x, dangerWatch.z - p.z); b.slowK = 0.75; } // 隊友剛在這條線上被打死：盯著兇手那邊
+          else if (dangerWatch && !hurt) {
+            // 隊友剛在這條線上被打死：盯著兇手那邊。近的慢慢走、預瞄；遠的（被狙、遠距離）用跑的快速通過，不要慢慢走進對方的瞄準鏡
+            lookYaw = yawTo(dangerWatch.x - p.x, dangerWatch.z - p.z);
+            b.slowK = dangerWatch.long && !b.noRoute ? 1 : 0.75;
+          }
           else if (!hurt && !seen && !o.face) { const cy = clearLook(p, b, r, map, nav, now, dt, yawTo(mx, mz)); if (cy !== null) { lookYaw = cy; b.slowK = 0.75; } }
         } else {
           // 到位：盯著敵人會來的方向（視線長的那幾個角度輪流看），不要一直左右擺
@@ -2309,6 +2322,47 @@ function noteDanger(r, a, v, now, weapon) {
   const old = list.find((s) => s.team === v.team && now - s.t < 40000 && Math.hypot(s.x - x, s.z - z) < 7);
   if (old) { old.x = (old.x + x) / 2; old.z = (old.z + z) / 2; old.t = now; old.n++; old.long ||= long; old.vx = v.x; old.vz = v.z; return; }
   list.push({ id: (plan.dangerN = (plan.dangerN || 0) + 1), team: v.team, x, z, y: a.y, vx: v.x, vz: v.z, t: now, n: 1, long });
+}
+// 換路：哪些地方看得到這個危險點（1 公尺一格算一次，結果存起來）
+function dangerExposure(nav, map, s) {
+  if (s.exp) return s.exp;
+  const N = nav.N, C = Math.ceil(N / 2), exp = new Uint8Array(C * C), tgt = [s.x, s.y + 1.4, s.z];
+  for (let cj = 0; cj < C; cj++) for (let ci = 0; ci < C; ci++) {
+    let k = -1;
+    for (const [di, dj] of [[0, 0], [1, 0], [0, 1], [1, 1]]) { const i = ci * 2 + di, j = cj * 2 + dj; if (i < N && j < N && nav.ok[j * N + i]) { k = j * N + i; break; } }
+    if (k < 0) continue;
+    const [x, z, h] = centerOf(nav, k);
+    const d = Math.hypot(x - s.x, z - s.z);
+    if (d > 55 || d < 3) continue;
+    if (!segmentBlocked([x, h + 1.5, z], tgt, map.boxes)) exp[cj * C + ci] = 1;
+  }
+  return (s.exp = exp);
+}
+// 尋路的額外成本：這回合隊友剛被打死的地方（40 秒內），兇手看得到的路走起來比較「貴」
+// 有別條路（不會繞太遠）就走別條，沒有就照走；被遠距離打死的那條視線更貴
+function dangerPen(p, b, nav) {
+  const r = p.room;
+  if (!r || !WPN.isBombMode(r.mode) || b.level === 'easy' || b.noRoute || !r.botPlan?.danger) return null;
+  const now = Date.now(), map = MAP.get(r.rules.map);
+  const act = r.botPlan.danger.filter((s) => s.team === p.team && now - s.t < 40000);
+  if (!act.length) return null;
+  const C = Math.ceil(nav.N / 2), exps = act.map((s) => [dangerExposure(nav, map, s), s.long ? 3 : 1.5]);
+  return (k) => {
+    const i = k % nav.N, j = (k - i) / nav.N, ck = (j >> 1) * C + (i >> 1);
+    let add = 0;
+    for (const [e, w] of exps) if (e[ck]) add += w;
+    return add;
+  };
+}
+// 一條路有幾公尺在危險視線裡（每 1 公尺取一個點）
+function exposedLen(nav, p, path, pen) {
+  let len = 0, fx = p.x, fz = p.z;
+  for (const w of path) {
+    const d = Math.hypot(w[0] - fx, w[1] - fz), n = Math.max(1, Math.round(d));
+    for (let i = 1; i <= n; i++) { const k = nav.cellOf(fx + (w[0] - fx) * i / n, fz + (w[1] - fz) * i / n); if (k >= 0 && pen(k) > 0) len += d / n; }
+    fx = w[0]; fz = w[1];
+  }
+  return len;
 }
 // 現在看得到的危險點（最近的那個）：站的位置跟那個點之間沒有牆擋
 function dangerInSight(p, r, map, now) {
