@@ -2525,7 +2525,8 @@ const SIDE_NADES = {
   atk: [{ molotov: 2, frag: 1.5 }, { smoke: 2, flash: 1.6, stun: 0.6 }],
   def: [{ molotov: 2, frag: 1.6 }, { flash: 1.8, smoke: 1.2, stun: 1 }],
 };
-const SIDE_ARMOR = { atk: { heavy: 3, regen: 0.8, light: 0.6 }, def: { regen: 2.5, heavy: 1.2, light: 0.8 } };
+// 重甲有頭盔（爆頭也擋）：雙方錢夠都偏好重甲，防守還是有人愛再生甲
+const SIDE_ARMOR = { atk: { heavy: 4, regen: 0.8, light: 0.4 }, def: { heavy: 2.6, regen: 2, light: 0.5 } };
 function sideGear(P, atk) {
   const k = atk ? 'atk' : 'def';
   const best = (group) => Object.entries(group).map(([n, v]) => {
@@ -2619,13 +2620,14 @@ function buyList(p, r, plan) {
     if (p.loadout.primary && plan === 'full' && !P.fav.includes(p.loadout.primary) && money >= PRICE[P.fav[0]] + 1500) take(P.fav[0]);
     if (!p.loadout.primary && plan === 'full') {
       // 留買甲的錢（身上已經有甲就不用留）
-      const keep = p.armor && p.armor.v > 30 ? 0 : 600;
+      // 錢夠步槍＋想要的甲就留足甲錢（重甲有頭盔，不要為了槍降成輕甲）
+      const keep = p.armor && p.armor.v > 30 ? 0 : money >= PRICE.ak + PRICE[P.armor] ? PRICE[P.armor] : 600;
       // 扣掉甲的錢買不起步槍：半起，挑便宜好用的（多半是衝鋒槍）
       const mode = money - keep >= PRICE.ak ? 'full' : 'force';
       take(pickGun(p, r, money - keep, mode) || pickGun(p, r, money, 'force'));
     }
     const a = p.armor;
-    if (!a || a.v < (WPN.ECON.armor[a.kind].max * 0.6)) { if (!take(P.armor)) take('light'); }
+    if (!a || a.v < (WPN.ECON.armor[a.kind].max * 0.6)) { if (!take(P.armor) && !take('heavy')) take('light'); }
     if (def && Math.random() < P.kit) take('kit', 300);
     for (const n of P.nades) if (Math.random() < P.nadeLove + 0.2) take(n, 200);
     if (!p.loadout.secondary || (P.pistol && (p.loadout.secondary === 'pistol' || p.loadout.secondary === 'tt33'))) take(P.pistol, 2500);

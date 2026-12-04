@@ -309,7 +309,7 @@
       light: 600, heavy: 1100, regen: 1300, kit: 400,
     },
     reward: { shotgun: 900, sawedoff: 900, smg: 600, mac10: 600, p90: 300, autoshotgun: 600, sniper: 100, melee: 1500, def: 300 },
-    // 護甲：只保護身體（頭不保護）。每次身體受到的傷害有一半轉給護甲、扣掉一樣多的護甲值，護甲扣完就全部打在血上
+    // 護甲：保護身體；只有重甲附頭盔，爆頭也照比例擋。每次身體受到的傷害有一半轉給護甲、扣掉一樣多的護甲值，護甲扣完就全部打在血上
     absorb: 0.5,
     armor: {
       light: { id: 'light', name: '輕甲', short: '輕甲', icon: '🦺', max: 50, desc: '50 點護甲' },
