@@ -1912,7 +1912,9 @@ function eyeOrigin(p, msg) {
   const o = [p.x, p.y + EYE, p.z];
   if (Array.isArray(msg.o)) {
     const co = msg.o.map((v) => num(v));
-    if (Math.hypot(co[0] - o[0], co[1] - o[1], co[2] - o[2]) < 2.5) return co;
+    const gap = Math.hypot(co[0] - o[0], co[1] - o[1], co[2] - o[2]);
+    if (gap < 2.5) return co;
+    pracDbg(p, `伺服器記得的位置跟你差 ${gap.toFixed(1)} 公尺，改從那裡開槍`, Date.now());
   }
   return o;
 }
@@ -1922,15 +1924,32 @@ function aimDir(msg) {
   return len < 1e-6 ? null : d.map((v) => v / len);
 }
 
+// 練習場除錯：開槍被伺服器擋下來（或從別的位置開）時告訴玩家原因（同一個原因 0.4 秒內只講一次）
+function pracDbg(p, why, now) {
+  if (!p.room?.rules.practice || p.bot) return;
+  p.pdbgAt = p.pdbgAt || {};
+  if (now - (p.pdbgAt[why] || 0) < 400) return;
+  p.pdbgAt[why] = now;
+  send(p.ws, { t: 'pdbg', why });
+}
+function shotBlockReason(p, now) {
+  const r = p.room, w = weaponOf(p);
+  if (!r || r.state !== 'playing' || !p.alive || r.phase !== 'live') return '回合還沒開始或已經死了';
+  if (!w) return '伺服器上手裡沒有武器';
+  if (w.melee || w.bomb || w.nade) return `伺服器以為你拿的是「${w.name}」`;
+  if (now < p.switchUntil - SWITCH_SLACK) return `伺服器還在換槍（差 ${Math.round(p.switchUntil - SWITCH_SLACK - now)} 毫秒）`;
+  return `射速太快（距離上一發 ${Math.round(now - p.lastShot)} 毫秒）`;
+}
 function handleShoot(p, msg) {
   const r = p.room;
   const now = Date.now();
   const w = readyToFire(p, now);
-  if (!w || w.melee || w.bomb) return;
+  if (!w || w.melee || w.bomb) { if (r?.rules.practice) pracDbg(p, shotBlockReason(p, now), now); return; }
   cancelAct(p);
   finishReload(p, now);
   if (p.reloadUntil && w.shells && p.ammoBy[p.weapon] > 0) { p.reloadUntil = 0; sendReserve(p); } // 霰彈槍裝到一半可以直接開槍
-  if (p.reloadUntil || p.ammoBy[p.weapon] <= 0) return;
+  if (p.reloadUntil || p.ammoBy[p.weapon] <= 0) { pracDbg(p, p.reloadUntil ? `伺服器還在換彈（差 ${Math.round(p.reloadUntil - now)} 毫秒）` : '伺服器上彈匣是空的', now); return; }
+  if (r.rules.practice && !p.bot && now - p.lastStateAt > 400) pracDbg(p, `伺服器 ${Math.round(now - p.lastStateAt)} 毫秒沒收到你的位置`, now);
   r.stats?.shot?.(p, w, msg);
   let d = aimDir(msg);
   if (!d) return;

@@ -2515,6 +2515,11 @@ function handle(m) {
     case 'pnade':
       pracNade(m);
       break;
+    case 'pdbg':
+      // 練習場除錯：這發子彈伺服器沒算（或從別的位置算）
+      toast('⚠ 這發沒算到：' + m.why);
+      console.warn('[練習場] 開槍被擋：', m.why);
+      break;
     case 'pstat':
       renderPracStats(m.s);
       break;
