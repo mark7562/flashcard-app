@@ -21,6 +21,7 @@ const MAX_ROOMS = 30;
 const TICK_MS = 50; // 每秒 20 次廣播
 const FIRE_SLACK = 0.85; // 射速檢查留一點網路抖動的容許值
 const RELOAD_SLACK = 100; // 換彈時間比客戶端短一點點
+const SWITCH_SLACK = 150; // 換槍後第一發：真人的「換槍」和「開槍」封包可能被網路擠在一起到，伺服器少等一點，免得子彈被吃掉
 const SWITCH_MS = 200; // 換武器後要等多久才能開火
 const KIT_MS = 10000; // 復活後多久之內可以換套裝
 const LOAD_MAX_MS = 10000; // 開場最多等大家載入多久
@@ -1749,7 +1750,7 @@ function readyToFire(p, now) {
   if (!w) return null;
   let cd = p.lastHeavy && w.heavy ? w.heavy.fireMs : w.fireMs; // 重擊之後要等比較久
   if (w.burst && p.burstN > 0 && p.burstN < w.burst.n) cd = w.burst.gapMs; // 三連發：同一串裡的下一發
-  if (now < p.switchUntil || now - p.lastShot < cd * FIRE_SLACK) return null;
+  if (now < p.switchUntil - (p.bot ? 0 : SWITCH_SLACK) || now - p.lastShot < cd * FIRE_SLACK) return null;
   if (w.zombie && now < (p.clawReadyAt || 0)) return null;
   return w;
 }

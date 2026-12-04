@@ -3328,12 +3328,13 @@ function myStep(dt) {
   sfx('step', 0.07, 0.3);
 }
 // ---------- 練習場：放靶子、改靶子設定、成績板、打中時的傷害數字 ----------
-const PRAC_KEYS = { KeyT: 'place', KeyX: 'del', KeyN: 'move', KeyM: 'armor', KeyL: 'los' };
+const PRAC_KEYS = { KeyT: 'place', KeyX: 'del', KeyN: 'move', KeyM: 'armor', KeyL: 'los', KeyC: 'clear', KeyP: 'reset' };
 const prac = { move: false, armor: false, los: false };
 let pracStatsLast = {};
 function pracDo(a) {
   if (!room?.rules?.practice || !me.alive) return;
   if (a === 'los') { prac.los = !prac.los; updatePracBar(); toast(prac.los ? '視線檢查：開（靶子看得到你就標紅色）' : '視線檢查：關'); uiClick(); return; } // 只在自己畫面上算，不用問伺服器
+  if (a === 'reset') { send({ t: 'prac', a: 'reset' }); toast('成績歸零'); uiClick(); return; }
   if (a === 'move') prac.move = !prac.move;
   if (a === 'armor') prac.armor = !prac.armor;
   updatePracBar();
@@ -3361,7 +3362,7 @@ function renderPracStats(s) {
   const sum = rows.reduce((t, [, v]) => ({ shots: t.shots + v.shots, hits: t.hits + v.hits, head: t.head + v.head, kills: t.kills + v.kills }), { shots: 0, hits: 0, head: 0, kills: 0 });
   const tr = (name, v, cls = '') => `<tr class="${cls}"><td>${name}</td><td>${v.hits}/${v.shots}</td><td>${pct(v.hits, v.shots)}</td><td>${pct(v.head, v.hits)}</td><td>${v.kills}</td></tr>`;
   const sumTxt = `<div class="ps-sum">命中 ${pct(sum.hits, sum.shots)}（${sum.hits}/${sum.shots}）・爆頭 ${pct(sum.head, sum.hits)}・擊殺 ${sum.kills}</div>`;
-  $('pracStats').innerHTML = sumTxt + `<table><tr><th>武器</th><th>中/開</th><th>命中</th><th>爆頭</th><th>擊殺</th></tr>${rows.map(([w, v]) => tr(WEAPONS[w]?.short || WEAPONS[w]?.name || w, v)).join('')}${rows.length > 1 ? tr('全部', sum, 'sum') : ''}</table><button class="ps-reset">成績歸零</button>`;
+  $('pracStats').innerHTML = sumTxt + `<table><tr><th>武器</th><th>中/開</th><th>命中</th><th>爆頭</th><th>擊殺</th></tr>${rows.map(([w, v]) => tr(WEAPONS[w]?.short || WEAPONS[w]?.name || w, v)).join('')}${rows.length > 1 ? tr('全部', sum, 'sum') : ''}</table><button class="ps-reset">成績歸零<kbd>P</kbd></button>`;
   $('pracStats').querySelector('.ps-reset').addEventListener('click', (e) => { e.stopPropagation(); send({ t: 'prac', a: 'reset' }); if (!IS_TOUCH) lockPointer(); });
 }
 const pracFloats = [];
