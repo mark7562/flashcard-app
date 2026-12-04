@@ -777,6 +777,8 @@ function think(p, r, now, dt, api) {
   }
   const dangerWatch = !seen && b.dWatch && now - (b.dWatchAt || 0) < 400 ? b.dWatch : null;
   // 交火後的記憶：敵人躲起來之後，繼續盯著他最後出現的地方一陣子（老手 4 秒、普通 3 秒），不要馬上轉頭去做別的事
+  // 盯的那個敵人後來被隊友打死了：那邊已經沒人，不用再盯（聽到的位置如果就是他最後出現的地方也一起忘掉）
+  if (b.fightSpot && b.fightId && !r.players.get(b.fightId)?.alive) { if (b.alert === b.fightSpot) b.alert = null; b.fightSpot = null; }
   const fightWatch = !seen && b.fightSpot && now < (b.fightUntil || 0) ? b.fightSpot : null;
   // 撤退相關：手上的槍有子彈、沒在換彈；對方正朝我這邊看
   const armed = (p.ammoBy[p.weapon] || 0) > 0 && !(p.reloadUntil > now);
@@ -821,14 +823,14 @@ function think(p, r, now, dt, api) {
     // 記憶中：維持交戰
   } else if (b.state === 'engage') {
     // 對方是被打死了（不是躲起來）：那邊已經沒人，不用再盯著他倒下的地方
-    const gone = !r.players.get(b.target)?.alive;
+    const tid = b.target, gone = !r.players.get(tid)?.alive;
     b.target = 0;
     b.guard = null;
     if (WPN.isBombMode(r.mode)) {
       b.state = 'obj'; b.path = null;
       if (!gone) {
         b.alert = b.lastSeen; b.heardAt = now;
-        if (b.level !== 'easy' && !b.noMem) { b.fightSpot = b.lastSeen; b.fightUntil = now + (b.level === 'hard' ? 4000 : 3000); }
+        if (b.level !== 'easy' && !b.noMem) { b.fightSpot = b.lastSeen; b.fightId = tid; b.fightUntil = now + (b.level === 'hard' ? 4000 : 3000); }
       }
     } // 爆破模式：回到自己的任務，不追出去
     else { b.state = 'search'; setGoal(p, b, nav, b.lastSeen[0], b.lastSeen[1]); }
