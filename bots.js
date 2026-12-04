@@ -1327,6 +1327,7 @@ function pointIn(nav, s) {
   }
   return s.c;
 }
+const BOMB_FIRE_AT = 11000; // 保包火：炸彈剩這麼多毫秒以內就往包上丟火
 const ANCHOR_USE = +(process.env.ANCHOR_USE ?? 0.65); // 守點劇本：每回合照劇本的機率
 // 最近的水平速度（公尺／秒）：超過 3.8 就是在跑（聽得到腳步聲）
 function runSpeed(q) {
@@ -2190,9 +2191,16 @@ function nadeBrain(p, b, r, now, api, seeing) {
     if (pick) b.rgNade = r.round;
   } else if (planted) {
     const defusing = [...r.players.values()].some((q) => q.alive && q.actKind === 'defuse');
-    if (attack && defusing && Math.hypot(bomb.x - p.x, bomb.z - p.z) < 28) {
+    const left = (bomb.explodeAt || r.phaseUntil) - now, bd = Math.hypot(bomb.x - p.x, bomb.z - p.z);
+    if (attack && defusing && bd < 28) {
       // 有人在拆彈：丟火或手雷到炸彈上
       pick = hurtPick(want(['molotov', 'frag']), [bomb.x, bomb.y, bomb.z]);
+    } else if (attack && b.level !== 'easy' && left < BOMB_FIRE_AT && left > 7500 && bd > 4 && bd < 26 && want(['molotov']) && !r.fires.some((f) => f.until > now && Math.hypot(f.x - bomb.x, f.z - bomb.z) < 2.5)
+      && ![...r.players.values()].some((q) => q !== p && q.alive && q.team === p.team && q.bot?.throwing)) {
+      // 保包火：炸彈剩 10 秒多就往包上丟火（燒 7 秒，熄了只剩 3～4 秒，有拆彈器也拆不完）；包上已經在燒、或隊友正在丟就不丟
+      // 火的半徑 3 公尺：守包的隊友站在包旁邊 3.6 公尺外就不會被燒（站在火裡的人自己會走出去）
+      const t = [bomb.x, bomb.y, bomb.z];
+      pick = matesNear(r, p, t, NADE.NADES.molotov.radius + 0.6) ? null : { slot: want(['molotov']), target: t };
     } else if (!attack && b.rallyPt && Math.hypot(b.rallyPt[0] - p.x, b.rallyPt[1] - p.z) < 6) {
       // 回防前：對炸彈附近丟煙、閃光（閃光閃守包的人，不閃到一起回防的隊友）
       const slot = want(['smoke', 'flash', 'stun']);
