@@ -100,11 +100,11 @@
     },
     carbine: {
       id: 'carbine', slot: 'primary', name: 'M4A1-S', short: 'M4A1-S', side: 'def', icon: '🔫', quiet: true,
-      mag: 25, fireMs: 95, reloadMs: 1900, reloadEmptyMs: 2300, body: 24, head: 105, speed: 1.03,
-      spread: [0.004, 0.04, 0.085], recoil: 0.15, kick: 0.006, falloff: [18, 45, 0.75],
+      mag: 20, fireMs: 115, reloadMs: 1900, reloadEmptyMs: 2300, body: 24, head: 105, speed: 1.03,
+      spread: [0.0015, 0.04, 0.085], recoil: 0.15, kick: 0.006, falloff: [35, 70, 0.9],
       rc: { up: 0.011, climb: 10, side: 0.007, sway: 8, dir: -1 }, pen: 0.7,
-      ads: { zoom: 1.45, ms: 190, spread: 0.35, speed: 0.78 },
-      desc: '有消音器：槍聲很小，遠一點的人聽不到；傷害比步槍低一點；爆頭一發擊倒（對方沒戴頭盔、20 公尺內）',
+      ads: { zoom: 1.6, ms: 190, spread: 0.25, speed: 0.78 },
+      desc: '遠距離點射最準的步槍：第一發幾乎指哪打哪，遠距離傷害幾乎不掉（沒戴頭盔 50 公尺內爆頭一發）；有消音器；射速較慢、只有 20 發，近距離對掃會輸 M4A4',
     },
     autoshotgun: {
       id: 'autoshotgun', slot: 'primary', name: 'M1014 自動霰彈', short: 'M1014', icon: '💥',
