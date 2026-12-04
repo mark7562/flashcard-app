@@ -19,11 +19,11 @@
   const WEAPONS = {
     rifle: {
       id: 'rifle', slot: 'primary', name: 'M4A4', short: 'M4A4', side: 'def', icon: '🔫',
-      mag: 30, fireMs: 100, reloadMs: 1800, reloadEmptyMs: 2300, body: 25, head: 70, speed: 1,
+      mag: 30, fireMs: 100, reloadMs: 1800, reloadEmptyMs: 2300, body: 25, head: 110, speed: 1,
       spread: [0.004, 0.045, 0.09], recoil: 0.18, kick: 0.007, falloff: [22, 55, 0.8],
       rc: { up: 0.013, climb: 10, side: 0.009, sway: 7, dir: -1 }, pen: 0.7,
       ads: { zoom: 1.4, ms: 200, spread: 0.35, speed: 0.75 },
-      desc: '全自動，射速快、彈匣大，什麼距離都能打',
+      desc: '全自動，射速快、彈匣大，什麼距離都能打；爆頭一發擊倒（對方沒戴頭盔、30 公尺內）',
     },
     smg: {
       id: 'smg', slot: 'primary', name: 'MK9', short: 'MK9', side: 'def', icon: '🔫',
@@ -52,11 +52,11 @@
     },
     dmr: {
       id: 'dmr', slot: 'primary', name: 'M110 半自動狙擊', short: 'M110', icon: '🎯',
-      mag: 7, fireMs: 340, reloadMs: 2400, reloadEmptyMs: 2900, body: 55, head: 110, speed: 0.93,
+      mag: 7, fireMs: 340, reloadMs: 2400, reloadEmptyMs: 2900, body: 55, head: 125, speed: 0.93,
       spread: [0.0008, 0.05, 0.1], recoil: 0.4, kick: 0.035, hipCone: 0.1,
       pen: 0.8,
       ads: { zoom: 2.5, ms: 250, spread: 1, speed: 0.6, scope: 'dmr' },
-      desc: '可以連發的狙擊槍：身體兩發、爆頭一發擊倒；不開鏡幾乎打不準',
+      desc: '可以連發的狙擊槍：身體兩發、爆頭一發擊倒（有頭盔也是）；不開鏡幾乎打不準',
     },
     pistol: {
       id: 'pistol', slot: 'secondary', name: 'M9', short: 'M9', side: 'def', icon: '🔫',
@@ -72,7 +72,7 @@
       spread: [0.004, 0.05, 0.1], recoil: 0.75, kick: 0.06, falloff: [25, 60, 0.88], lockBack: true,
       pen: 0.9,
       ads: { zoom: 1.25, ms: 170, spread: 0.4, speed: 0.85 },
-      desc: '最強的手槍：任何距離爆頭一發、身體三發；後座很大，要練',
+      desc: '最強的手槍：爆頭一發（有頭盔 35 公尺內）、身體三發；後座很大，要練',
     },
     knife: {
       id: 'knife', slot: 'melee', name: '戰術刀', short: '刀', icon: '🔪', melee: true,
@@ -92,19 +92,19 @@
     },
     burst: {
       id: 'burst', slot: 'primary', name: 'FAMAS', short: 'FAMAS', side: 'def', icon: '🔫',
-      mag: 30, fireMs: 380, reloadMs: 2000, reloadEmptyMs: 2400, body: 30, head: 75, speed: 1,
+      mag: 30, fireMs: 380, reloadMs: 2000, reloadEmptyMs: 2400, body: 30, head: 100, speed: 1,
       spread: [0.0022, 0.045, 0.09], recoil: 0.2, kick: 0.008, falloff: [22, 55, 0.8], burst: { n: 3, gapMs: 62 },
       rc: { up: 0.011, climb: 9, side: 0.006, sway: 6, dir: -1 }, pen: 0.65,
       ads: { zoom: 1.6, ms: 220, spread: 0.3, speed: 0.72 },
-      desc: '按一下打三發，一串之間會自動回正；中遠距離穩定，兩串（四發）擊倒；近距離輸給步槍和衝鋒槍',
+      desc: '按一下打三發，一串之間會自動回正；中遠距離穩定，兩串（四發）擊倒；沒戴頭盔的人爆頭一發；近距離輸給步槍和衝鋒槍',
     },
     carbine: {
       id: 'carbine', slot: 'primary', name: 'M4A1-S', short: 'M4A1-S', side: 'def', icon: '🔫', quiet: true,
-      mag: 25, fireMs: 95, reloadMs: 1900, reloadEmptyMs: 2300, body: 24, head: 62, speed: 1.03,
+      mag: 25, fireMs: 95, reloadMs: 1900, reloadEmptyMs: 2300, body: 24, head: 105, speed: 1.03,
       spread: [0.004, 0.04, 0.085], recoil: 0.15, kick: 0.006, falloff: [18, 45, 0.75],
       rc: { up: 0.011, climb: 10, side: 0.007, sway: 8, dir: -1 }, pen: 0.7,
       ads: { zoom: 1.45, ms: 190, spread: 0.35, speed: 0.78 },
-      desc: '有消音器：槍聲很小，遠一點的人聽不到；傷害比步槍低一點',
+      desc: '有消音器：槍聲很小，遠一點的人聽不到；傷害比步槍低一點；爆頭一發擊倒（對方沒戴頭盔、20 公尺內）',
     },
     autoshotgun: {
       id: 'autoshotgun', slot: 'primary', name: 'M1014 自動霰彈', short: 'M1014', icon: '💥',
@@ -128,7 +128,7 @@
       spread: [0.0018, 0.05, 0.1], recoil: 0.8, kick: 0.065, falloff: [30, 60, 0.85],
       pen: 0.85,
       ads: { zoom: 1.3, ms: 170, spread: 0.3, speed: 0.85 },
-      desc: '6 發；最準、後座小、比沙鷹便宜；30 公尺內爆頭一發；射速慢、換彈慢',
+      desc: '6 發；最準、後座小、比沙鷹便宜；沒戴頭盔的人 30 公尺內爆頭一發；射速慢、換彈慢',
     },
     // ---------- 第四批：兩邊都能買 ----------
     p90: {
@@ -141,20 +141,20 @@
     },
     g3: {
       id: 'g3', slot: 'primary', name: 'G3', short: 'G3', icon: '🔫',
-      mag: 20, fireMs: 160, reloadMs: 2300, reloadEmptyMs: 2800, body: 36, head: 115, speed: 0.94,
+      mag: 20, fireMs: 160, reloadMs: 2300, reloadEmptyMs: 2800, body: 36, head: 120, speed: 0.94,
       spread: [0.005, 0.065, 0.12], recoil: 0.34, kick: 0.016, falloff: [30, 70, 0.85],
       rc: { up: 0.022, climb: 7, side: 0.012, sway: 5, dir: -1 }, pen: 0.85,
       ads: { zoom: 1.5, ms: 230, spread: 0.35, speed: 0.7 },
-      desc: '射速慢、很痛：身體三發、任何距離爆頭一發，遠距離也不太掉；只有 20 發，後座大，適合點射',
+      desc: '射速慢、很痛：身體三發、爆頭一發（有頭盔 30 公尺內），遠距離也不太掉；只有 20 發，後座大，適合點射',
     },
     // ---------- 第三批：進攻方專用（爆破模式／爆破競賽只有進攻方能買；防守方的對應槍見 PAIR） ----------
     ak: {
       id: 'ak', slot: 'primary', name: 'AK-47', short: 'AK-47', icon: '🔫', side: 'atk',
-      mag: 30, fireMs: 116, reloadMs: 2000, reloadEmptyMs: 2500, body: 27, head: 105, speed: 0.97,
+      mag: 30, fireMs: 116, reloadMs: 2000, reloadEmptyMs: 2500, body: 27, head: 130, speed: 0.97,
       spread: [0.006, 0.06, 0.11], recoil: 0.26, kick: 0.01, falloff: [18, 50, 0.8],
       rc: { up: 0.016, climb: 9, side: 0.012, sway: 6, dir: 1 }, pen: 0.78,
       ads: { zoom: 1.4, ms: 210, spread: 0.4, speed: 0.73 },
-      desc: '進攻方的主力步槍：中近距離爆頭一槍擊倒（20 公尺內）；射速比 M4A4 慢、後座大，要會壓槍',
+      desc: '進攻方的主力步槍：爆頭一槍擊倒：有頭盔 20 公尺內、沒頭盔任何距離；射速比 M4A4 慢、後座大，要會壓槍',
     },
     aks: {
       id: 'aks', slot: 'primary', name: 'AKS-74U', short: 'AKS-74U', icon: '🔫', side: 'atk',
@@ -313,7 +313,7 @@
     absorb: 0.5,
     armor: {
       light: { id: 'light', name: '輕甲', short: '輕甲', icon: '🦺', max: 50, desc: '50 點護甲' },
-      heavy: { id: 'heavy', name: '重甲', short: '重甲', icon: '🛡', max: 100, desc: '100 點護甲' },
+      heavy: { id: 'heavy', name: '重甲', short: '重甲', icon: '🛡', max: 100, desc: '100 點護甲＋頭盔：爆頭也會擋（M4、FAMAS、手槍就打不出一槍爆頭）' },
       regen: { id: 'regen', name: '再生護甲', short: '再生甲', icon: '💠', max: 60, desc: '60 點護甲；4 秒沒被打就慢慢回復（每回合最多回 60 點）', delay: 4000, rate: 15, cap: 60 },
     },
     kit: { id: 'kit', name: '拆彈器', short: '拆彈器', icon: '✂', desc: '拆彈時間 6 秒 → 4 秒（只有防守方能買）', ms: 4000 },

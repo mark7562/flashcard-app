@@ -771,7 +771,8 @@ function compRoundEnd(r, winner, reason) {
 // ---- 護甲：身體受到的傷害，一部分轉給護甲（看武器的穿透 pen：穿透越高，護甲擋得越少） ----
 function armorAbsorb(p, dmg, head, now, w) {
   const a = p.armor;
-  if (!a || head || a.v <= 0 || dmg <= 0) return dmg;
+  if (!a || a.v <= 0 || dmg <= 0) return dmg;
+  if (head && a.kind !== 'heavy') return dmg; // 只有重甲有頭盔：爆頭也照比例擋
   const take = Math.min(a.v, dmg * (1 - WPN.penOf(w)));
   a.v -= take;
   a.hitAt = now;
@@ -1801,7 +1802,7 @@ function applyDamage(p, target, dmg, headshot, weapon, now, extra = {}) {
   if (now < target.protectUntil) return;
   if (isZ(r)) dmg = zDamage(p, target, dmg);
   const armored = isComp(r) || !!r.rules.practice; // 練習場的靶子可以設定穿甲
-  const hadArmor = armored && !headshot && target.armor?.v > 0;
+  const hadArmor = armored && target.armor?.v > 0 && (!headshot || target.armor.kind === 'heavy');
   const arBefore = target.armor?.v || 0;
   if (armored) dmg = armorAbsorb(target, dmg, headshot, now, WEAPONS[weapon]);
   // 助攻：記下每個敵人對這條命打了多少（實際扣掉的血）
@@ -1859,7 +1860,7 @@ function applyDamage(p, target, dmg, headshot, weapon, now, extra = {}) {
     const foes = [...r.players.values()].filter((q) => q.alive && q.team !== p.team).length + 1; // 包含剛被打倒的這個
     if (!mates) clutch = foes;
   }
-  r.stats?.kill?.(p, target);
+  r.stats?.kill?.(p, target, headshot);
   const ns = !!(WEAPONS[weapon]?.hipCone && p.lastHip);
   toRoom(r, { t: 'kill', killer: p.id, rs: isZ(r) && target.team === 1 && !target.out ? target.respawnMs : undefined, victim: target.id, head: headshot, w: weapon, kk: p.kills, vd: target.deaths, score: r.score, kx: p.x, kz: p.z, khp: p.hp, as: assists.length ? assists : undefined,
     rk: p.roundKills, first: first || undefined, clutch: clutch || undefined, smoke: extra.smoke || undefined, ns: ns || undefined });
