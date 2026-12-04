@@ -701,6 +701,7 @@ function jump(b, now, zombie = false) {
 function think(p, r, now, dt, api) {
   const b = p.bot, c = b.cfg;
   if (!p.alive) { if (b.state !== 'patrol' || b.path) resetBrain(b); return; }
+  if (b.dummy) return dummyThink(p, r, now, dt);
   if (r.mode === 'comp') compThink(p, r, now, api);
   if (r.mode === 'comp' && r.phase === 'post' && p.alive) { lootThink(p, r, now, dt); record(p, now); return; } // 回合結束：去撿地上的槍
   if (r.phase !== 'live') { record(p, now); return; }
@@ -2455,6 +2456,22 @@ function chaseThink(p, r, now, dt, api, map, nav) {
   }
   record(p, now);
 }
+// 練習模式的靶子：不開槍、不丟東西；臉朝最近的敵人（練爆頭）；strafe 的會左右走，每 0.6～1.6 秒換方向
+function dummyThink(p, r, now, dt) {
+  const b = p.bot, nav = navFor(MAP.get(r.rules.map));
+  let near = null, nd = Infinity;
+  for (const q of r.players.values()) if (q.alive && q.team !== p.team) { const d = Math.hypot(q.x - p.x, q.z - p.z); if (d < nd) { nd = d; near = q; } }
+  if (near) p.yaw = yawTo(near.x - p.x, near.z - p.z);
+  let mx = 0, mz = 0;
+  if (b.dummy === 'strafe' && near) {
+    if (now >= (b.strafeUntil || 0)) { b.strafeDir = b.strafeDir === 1 ? -1 : 1; b.strafeUntil = now + rand(600, 1600); }
+    const dx = (near.x - p.x) / (nd || 1), dz = (near.z - p.z) / (nd || 1);
+    mx = -dz * b.strafeDir; mz = dx * b.strafeDir;
+  }
+  if (move(p, b, nav, mx, mz, 4, dt)) b.strafeUntil = 0; // 撞到東西就換方向
+  record(p, now);
+}
+
 function record(p, now) {
   p.history.push({ t: now, x: p.x, y: p.y, z: p.z });
   while (p.history.length && p.history[0].t < now - 1000) p.history.shift();

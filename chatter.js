@@ -183,7 +183,7 @@ function say(r, p, text, o = {}) {
 }
 // 同一個機器人 20 秒內只講一次；同一隊的誇獎 8 秒內只講一次（ACE、殘局不受限制）
 function canTalk(r, p, now, big) {
-  if (!p.bot) return false;
+  if (!p.bot || r.rules?.practice) return false; // 練習模式的靶子不講話
   if (!big && now - (p.bot.talkAt || -1e9) < 20000) return false;
   if (!big && now - ((r.praiseAt ||= [0, 0])[p.team] || -1e9) < 8000) return false;
   return true;

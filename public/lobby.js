@@ -6,9 +6,10 @@ import { profile } from './settings.js';
 
 const $ = (id) => document.getElementById(id);
 const TEAMS = window.GAME_MAP.teams;
-const MODE_NAMES = { tdm: '團隊死鬥', elim: '回合殲滅', bomb: '爆破模式', comp: '爆破競賽', zombie: '生化模式', hero: '生化英雄' };
+const MODE_NAMES = { practice: '練習模式', tdm: '團隊死鬥', elim: '回合殲滅', bomb: '爆破模式', comp: '爆破競賽', zombie: '生化模式', hero: '生化英雄' };
 const isZMode = (m) => m === 'zombie' || m === 'hero';
 const MODE_DESC = {
+  practice: '自己練槍：對面是 5 個不會開槍的靶子（一半站著、一半左右走，臉都朝著你），打倒 3 秒後重生。不計時、不會結束；子彈無限，隨時可以按 B（手機點 🎒）換套裝。',
   tdm: '死了 3 秒後重生，先達到目標擊殺數，或時間到時擊殺比較多的隊伍獲勝。',
   elim: '死了要等下一回合才能復活，把對面全部擊倒就贏一回合，先贏到指定回合數的隊伍獲勝。',
   bomb: '一隊進攻、一隊防守，半場交換。進攻方把炸彈埋在 A 或 B 包點並讓它爆炸；防守方阻止或拆彈。死了等下一回合，可以用投擲物。地圖：霓虹地鐵站。',
@@ -28,6 +29,7 @@ const LEVEL_NAMES = { easy: '新手', normal: '普通', hard: '老手' };
 export function modeName(m) { return MODE_NAMES[m] || m; }
 export function mapName(id) { return window.GAME_MAP.get(id).name; }
 export function rulesText(r) {
+  if (r.rules.practice) return `${mapName(r.rules.map)} · ${MODE_NAMES.practice} · 不限時`;
   return `${mapName(r.rules.map)} · ` + (r.mode === 'tdm'
     ? `${MODE_NAMES.tdm} · 目標 ${r.rules.scoreLimit} 殺 · ${r.rules.timeLimit} 分鐘`
     : isZMode(r.mode) ? `${MODE_NAMES[r.mode]} · 共 ${r.rules.rounds} 回合`
@@ -112,6 +114,7 @@ export function renderRoom(r) {
   // 生化模式：不分隊，12 個位置分成左右兩欄
   const zm = isZMode(r.mode);
   document.querySelector('#scrRoom .teams').classList.toggle('zmode', zm);
+  document.querySelector('#scrRoom .teams').classList.toggle('practice', !!r.rules.practice); // 練習模式：靶子開打才出現，不用選隊
   for (const team of [0, 1]) {
     const members = zm ? r.players.slice(team * 6, team * 6 + 6) : r.players.filter((p) => p.team === team);
     const per = zm ? 6 : 5;
@@ -175,6 +178,7 @@ export function renderRoom(r) {
   hr.classList.toggle('elim', r.mode !== 'tdm');
   hr.classList.toggle('bomb', r.mode === 'bomb' || r.mode === 'comp');
   hr.classList.toggle('comp', r.mode === 'comp');
+  hr.classList.toggle('practice', !!r.rules.practice);
   $('roundsLabel').textContent = zm ? '回合數' : '勝利回合';
   $('fillBots').textContent = zm ? '🤖 自動補滿 12 人' : '🤖 自動補滿兩隊';
   const mark = (id, v) => { for (const b of $(id).querySelectorAll('button')) b.classList.toggle('on', b.dataset.v === String(v)); };

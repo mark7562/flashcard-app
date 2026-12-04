@@ -186,7 +186,7 @@ function teamCount(r, team) {
 function roomSummary(r) {
   return {
     code: r.code, name: r.name, count: r.players.size, max: roomMax(r), state: r.state,
-    mode: r.mode, map: mapOf(r).name, locked: !!r.password, host: r.players.get(r.hostId)?.name ?? '',
+    mode: r.rules.practice ? 'practice' : r.mode, map: mapOf(r).name, locked: !!r.password, host: r.players.get(r.hostId)?.name ?? '',
   };
 }
 function roomState(r) {
@@ -243,6 +243,8 @@ function createRoom(p, msg) {
     rec: [], recEv: [], best: null, bestScore: 0, pendingBest: null, nades: [], smokes: [], fires: [],
     logOn: !!msg.log,
   };
+  // 練習模式：其實是團隊死鬥（死了馬上重生），不計時、不會結束；對面是不會開槍的靶子，隨時可以換套裝
+  if (msg.mode === 'practice') { r.mode = 'tdm'; Object.assign(r.rules, { practice: true, scoreLimit: 1e9, timeLimit: 0 }); }
   if (isB(r)) { r.rules.map = MAP.bombMaps.includes(msg.map) ? msg.map : BOMB.map; r.rules.rounds = isComp(r) ? COMP.win : 7; }
   if (isZ(r)) { r.rules.map = MAP.zombieMaps.includes(msg.map) ? msg.map : 'hospital'; r.rules.rounds = 7; }
   rooms.set(r.code, r);
@@ -318,10 +320,23 @@ function startMatch(r) {
   // 上一場是爆破競賽的話身上的東西是買的（可能是空的）：換回自己的套裝
   for (const p of r.players.values()) if (p.kitPick) p.loadout = { ...p.kitPick };
   if (isComp(r)) compInit(r);
+  if (r.rules.practice) practiceSetup(r);
   if (r.logOn) { r.mlog = MLOG.create(r, { navFor: BOT.navFor, LEVELS: BOT.LEVELS, isB, scoped, isHuman: r.mlogTestHuman }); r.stats = r.mlog.stats; }
   console.log(`[房] ${r.code} 開戰（${{ tdm: '團隊死鬥', elim: '回合殲滅', bomb: '爆破模式', comp: '爆破競賽', zombie: '生化模式', hero: '生化英雄' }[r.mode]}，${mapOf(r).name}，${r.players.size} 人）`);
   // 先等大家載入地圖（最多 10 秒），再倒數 5 秒
   startRound(r, true);
+}
+
+// 練習模式：真人都在 0 隊；1 隊換成 5 個靶子（不會開槍，一半站著、一半左右走）
+const PRACTICE_TARGETS = 5; // 每隊最多 5 人
+function practiceSetup(r) {
+  for (const q of [...r.players.values()]) { if (q.bot) r.players.delete(q.id); else q.team = 0; }
+  for (let i = 0; i < PRACTICE_TARGETS; i++) {
+    if (!addBot(r, 1, 'easy')) break;
+    const q = [...r.players.values()].at(-1);
+    q.name = `靶子 ${i + 1}`;
+    q.bot.dummy = i % 2 ? 'strafe' : 'stand';
+  }
 }
 
 // 回合開始（死鬥模式只有一個「回合」）：所有人回出生點
@@ -366,7 +381,7 @@ function startCountdown(r) {
 function goLive(r) {
   const now = Date.now();
   r.phase = 'live';
-  if (r.mode === 'tdm') r.endsAt = now + r.rules.timeLimit * 60000;
+  if (r.mode === 'tdm') r.endsAt = now + (r.rules.practice ? 24 * 3600e3 : r.rules.timeLimit * 60000);
   else r.phaseUntil = now + (isComp(r) ? COMP.roundMs : isB(r) ? BOMB.roundMs : isZ(r) ? ZM.roundMs : ROUND_MS);
   if (isComp(r)) r.buyUntil = now + ECON.buyMs;
   if (isZ(r)) { r.z.infectAt = now + ZM.infectMs; r.z.nextAmmo = now + 4000; r.z.nextBio = r.z.infectAt + 6000; }
@@ -1479,7 +1494,7 @@ function scoped(p, w, now) {
 function canChangeKit(p) {
   const r = p.room;
   if (!r || r.state !== 'playing' || !p.alive) return true;
-  if (r.phase !== 'live') return true;
+  if (r.phase !== 'live' || r.rules.practice) return true; // 練習模式隨時可以換
   return Date.now() < p.kitUntil && !p.firedSince && !p.leftSpawn;
 }
 function handleLoadout(p, msg) {
@@ -2017,6 +2032,7 @@ function setRules(p, msg) {
   const r = p.room;
   if (!isHost(p) || r.state !== 'lobby') return;
   const was = r.mode;
+  if (r.rules.practice) { if (MAP.order.includes(msg.map)) r.rules.map = msg.map; return syncRoom(r); } // 練習模式：只能換地圖
   if (MODES.includes(msg.mode)) {
     // 生化模式最多 12 人；人太多就不能換回其他模式
     if (!Z_MODES.includes(msg.mode) && r.players.size > ROOM_MAX) return send(p.ws, { t: 'error', msg: `其他模式最多 ${ROOM_MAX} 人，請先移除一些機器人` });

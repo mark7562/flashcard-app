@@ -2045,7 +2045,7 @@ function updateMatchbar(now) {
   if (!room || room.state !== 'playing') return;
   const left = Math.max(0, roomDeadline - now);
   const sec = Math.ceil(left / 1000);
-  $('mbTime').textContent = `${Math.floor(sec / 60)}:${String(sec % 60).padStart(2, '0')}`;
+  $('mbTime').textContent = room.rules?.practice ? '練習' : `${Math.floor(sec / 60)}:${String(sec % 60).padStart(2, '0')}`;
   const score = room.mode === 'tdm' ? room.score : room.roundWins;
   $('mbScore0').textContent = score[0];
   $('mbScore1').textContent = score[1];
@@ -2059,7 +2059,7 @@ function updateMatchbar(now) {
   if (room.phase === 'loading') {
     $('mbSub').textContent = '等待載入';
   } else if (room.mode === 'tdm') {
-    $('mbSub').textContent = room.phase === 'freeze' ? '準備開戰' : `目標 ${room.rules.scoreLimit} 殺`;
+    $('mbSub').textContent = room.phase === 'freeze' ? '準備開戰' : room.rules?.practice ? `打靶 · 按 ${IS_TOUCH ? '🎒' : 'B'} 換套裝` : `目標 ${room.rules.scoreLimit} 殺`;
   } else if (isZ()) {
     // 生化模式：左邊人類贏的回合、右邊殭屍贏的回合；下面是感染倒數或雙方人數
     const n = [0, 0];
@@ -3096,7 +3096,7 @@ function canKit(now = performance.now()) {
   if (!playing || !room || room.state !== 'playing') return false;
   if (isComp()) return canBuyNow(now) && !buyOpen; // 爆破競賽：這顆按鈕變成「商店」
   if (isZ() && me.role && me.role !== 'human') return false; // 殭屍、英雄不能換套裝
-  if (!me.alive || room.phase !== 'live') return true;
+  if (!me.alive || room.phase !== 'live' || room.rules?.practice) return true; // 練習模式隨時可以換
   return now < me.kitUntil && !me.firedSince && !me.leftSpawn;
 }
 function kitPickVisible() { return !$('kitPick').classList.contains('hidden'); }
@@ -3135,7 +3135,7 @@ function updateKitUI(now) {
     if ($('kitChip').textContent !== t) $('kitChip').textContent = t;
     kitShownSec = -2;
   } else if (showChip) {
-    const left = me.alive && room.phase === 'live' ? Math.ceil((me.kitUntil - now) / 1000) : null;
+    const left = me.alive && room.phase === 'live' && !room.rules?.practice ? Math.ceil((me.kitUntil - now) / 1000) : null;
     if (left !== kitShownSec) {
       kitShownSec = left;
       $('kitChip').textContent = `🎒 換套裝${IS_TOUCH ? '' : ' [B]'}` + (left !== null ? `（${left}）` : '');
