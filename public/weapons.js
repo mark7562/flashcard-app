@@ -306,7 +306,7 @@
       pistol: 0, tt33: 0, mpistol: 500, revolver: 500, deagle: 700,
       sawedoff: 1000, mac10: 1050, shotgun: 1100, smg: 1200, aks: 1800, autoshotgun: 1500, burst: 2000, p90: 2350, ak: 2700, carbine: 2900, rifle: 3000, g3: 3300, dmr: 3800, sniper: 4700, lmg: 4500,
       flash: 200, smoke: 300, frag: 300, stun: 300, molotov: 500,
-      light: 600, heavy: 1100, regen: 1300, kit: 400,
+      light: 600, heavy: 1100, regen: 900, kit: 400,
     },
     reward: { shotgun: 900, sawedoff: 900, smg: 600, mac10: 600, p90: 300, autoshotgun: 600, sniper: 100, melee: 1500, def: 300 },
     // 護甲：保護身體；只有重甲附頭盔，爆頭也照比例擋。每次身體受到的傷害有一半轉給護甲、扣掉一樣多的護甲值，護甲扣完就全部打在血上
@@ -314,7 +314,7 @@
     armor: {
       light: { id: 'light', name: '輕甲', short: '輕甲', icon: '🦺', max: 50, desc: '50 點護甲' },
       heavy: { id: 'heavy', name: '重甲', short: '重甲', icon: '🛡', max: 100, desc: '100 點護甲＋頭盔：爆頭也會擋（M4、FAMAS、手槍就打不出一槍爆頭）' },
-      regen: { id: 'regen', name: '再生護甲', short: '再生甲', icon: '💠', max: 60, desc: '60 點護甲；4 秒沒被打就慢慢回復（每回合最多回 60 點）', delay: 4000, rate: 15, cap: 60 },
+      regen: { id: 'regen', name: '再生護甲', short: '再生甲', icon: '💠', max: 60, desc: '60 點護甲（沒頭盔）；2.5 秒沒被打就回復，每秒 20 點（每回合最多回 60 點）', delay: 2500, rate: 20, cap: 60 },
     },
     kit: { id: 'kit', name: '拆彈器', short: '拆彈器', icon: '✂', desc: '拆彈時間 6 秒 → 4 秒（只有防守方能買）', ms: 4000 },
   };
