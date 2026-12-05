@@ -31,14 +31,68 @@ export function makeFigure(color, name = null, opts = {}) {
   const headMat = new THREE.MeshStandardMaterial({ color, roughness: 0.5 });
   const dark = new THREE.MeshStandardMaterial({ color: 0x22262d, roughness: 0.5 });
   const glow = new THREE.MeshBasicMaterial({ color: 0x9ff8ff });
-  const body = new THREE.Mesh(new THREE.CapsuleGeometry(0.35, 0.7, 4, 12), mat);
-  body.position.y = 0.7;
-  const head = new THREE.Mesh(new THREE.SphereGeometry(0.26, 16, 12), headMat);
-  head.position.y = 1.6;
-  const visor = new THREE.Mesh(new THREE.BoxGeometry(0.34, 0.1, 0.12), glow);
-  visor.position.set(0, 1.63, -0.2);
+  // 身體：方塊士兵（深色背心、軍綠褲，隊伍色在袖子、帽子、護膝、大腿色帶）
+  // 每個會動的部位合成一個網格、用頂點顏色上色（手機一個人只多幾次繪製）
+  const slots = { team: opts.body ?? color, band: opts.body ?? color, skin: color, vest: 0x30363f, pants: 0x464c3c, boot: 0x1f1f22, glass: 0x111111, pouch: 0x6b6f5a };
+  const rigMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.7 });
+  // 隊伍色帶（護膝、大腿、頭盔邊）會微微自己發光，暗處、遠處也看得出是哪一隊
+  const bandMat = new THREE.MeshStandardMaterial({ roughness: 0.5, emissiveIntensity: 0.45 });
+  const parts = [];
+  const build = (boxes, m = rigMat) => {
+    const pos = [], nor = [], slot = [];
+    const m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), sc = new THREE.Vector3(1, 1, 1);
+    for (const [w, h, d, sl, x, y, z, quat] of boxes) {
+      const g = new THREE.BoxGeometry(w, h, d).toNonIndexed();
+      g.applyMatrix4(m4.compose(new THREE.Vector3(x, y, z), quat || q, sc));
+      pos.push(...g.attributes.position.array); nor.push(...g.attributes.normal.array);
+      for (let i = 0; i < g.attributes.position.count; i++) slot.push(sl);
+      g.dispose();
+    }
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+    geo.setAttribute('normal', new THREE.Float32BufferAttribute(nor, 3));
+    geo.setAttribute('color', new THREE.Float32BufferAttribute(new Float32Array(pos.length), 3));
+    const mesh = new THREE.Mesh(geo, m); mesh.castShadow = true;
+    parts.push({ geo, slot });
+    return mesh;
+  };
+  const paint = () => {
+    bandMat.color.setHex(slots.band); bandMat.emissive.setHex(slots.band);
+    const c = new THREE.Color();
+    for (const { geo, slot } of parts) {
+      const a = geo.attributes.color;
+      for (let i = 0; i < slot.length; i++) { c.setHex(slots[slot[i]]); a.setXYZ(i, c.r, c.g, c.b); }
+      a.needsUpdate = true;
+    }
+  };
+  const S = 0.92; // 整體縮小一點，讓頭的位置對準爆頭判定（1.6 公尺）
+  const rig = new THREE.Group(); rig.scale.setScalar(S);
+  const legBoxes = [[0.2, 0.9, 0.22, 'pants', 0, -0.45, 0], [0.22, 0.14, 0.3, 'boot', 0, -0.84, -0.04]];
+  const bandBoxes = [[0.22, 0.13, 0.06, 'band', 0, -0.45, -0.12], [0.22, 0.08, 0.24, 'band', 0, -0.2, 0]];
+  const legL = new THREE.Group(), legR = new THREE.Group();
+  legL.position.set(-0.13, 0.95, 0); legR.position.set(0.13, 0.95, 0);
+  legL.add(build(legBoxes), build(bandBoxes, bandMat)); legR.add(build(legBoxes), build(bandBoxes, bandMat));
+  const torso = new THREE.Group();
+  torso.add(build([
+    [0.46, 0.58, 0.26, 'team', 0, 1.24, 0], [0.5, 0.42, 0.32, 'vest', 0, 1.26, 0],
+    [0.14, 0.12, 0.06, 'pouch', -0.12, 1.2, -0.17], [0.14, 0.12, 0.06, 'pouch', 0.08, 1.2, -0.17],
+    [0.48, 0.1, 0.28, 'boot', 0, 0.97, 0], [0.48, 0.07, 0.07, 'team', 0, 1.5, -0.12],
+    [0.12, 0.1, 0.12, 'skin', 0, 1.58, 0], [0.3, 0.32, 0.3, 'skin', 0, 1.76, 0],
+    [0.26, 0.08, 0.04, 'glass', 0, 1.79, -0.16], [0.32, 0.08, 0.32, 'team', 0, 1.94, 0],
+  ]));
+  rig.add(legL, legR, torso);
   const arm = new THREE.Group();
   arm.position.set(0.28, 1.3, -0.1);
+  // 兩隻手臂（袖子＋手套）跟著槍一起轉：肩膀 → 握把、肩膀 → 護木
+  {
+    const Z = new THREE.Vector3(0, 0, 1), seg = (a, b) => {
+      const A = new THREE.Vector3(...a), B = new THREE.Vector3(...b), dir = B.clone().sub(A), len = dir.length();
+      const q = new THREE.Quaternion().setFromUnitVectors(Z, dir.normalize()), mid = A.clone().lerp(B, 0.5);
+      const glove = A.clone().lerp(B, 1 - 0.06 / len);
+      return [[0.14, 0.14, len - 0.1, 'team', mid.x - dir.x * 0.05, mid.y - dir.y * 0.05, mid.z - dir.z * 0.05, q], [0.13, 0.13, 0.12, 'boot', glove.x, glove.y, glove.z, q]];
+    };
+    arm.add(build([...seg([0.0, 0.06, 0.1], [0, -0.08, 0.02]), ...seg([-0.56, 0.06, 0.1], [-0.02, -0.04, -0.4])]));
+  }
   // 手上的武器：步槍、手槍、刀（看得出對方拿什麼，輪廓跟第一人稱一樣）
   const part = (g, w, h, d, m, x, y, z, rx = 0) => { const o = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), m); o.position.set(x, y, z); o.rotation.x = rx; o.castShadow = true; g.add(o); return o; };
   const poly = new THREE.MeshStandardMaterial({ color: 0x3a3f47, roughness: 0.7 });
@@ -219,9 +273,10 @@ export function makeFigure(color, name = null, opts = {}) {
   arm.add(c4, claw, herosword, gun, pistol, knife, smg, shotgun, sniper, dmr, deagle, nade, lmg, burst, carbine, autoshotgun, mpistol, revolver, ak, aks, mac10, sawedoff, tt33, p90, g3, butterfly, karambit, bat, axe, hammer, baton, katana, tknife);
   const NADE_COLORS = { frag: 0x3d5a2a, flash: 0x9aa3ad, smoke: 0x5b6b5a, molotov: 0x8a5a2a, stun: 0x2f6fd6 };
   const weapons = { c4, rifle: gun, pistol, knife, smg, shotgun, sniper, dmr, deagle, nade, lmg, burst, carbine, autoshotgun, mpistol, revolver, ak, aks, mac10, sawedoff, tt33, p90, g3, butterfly, karambit, bat, axe, hammer, baton, katana, tknife, claw, herosword };
-  for (const m of [body, head]) m.castShadow = true;
-  group.add(body, head, visor, arm);
+  paint();
+  group.add(rig, arm);
 
+  let armY = 1.3;
   const fig = {
     group, arm, label: null, weapon: '', weapons, nadeColors: NADE_COLORS,
     setWeapon(id) {
@@ -231,19 +286,16 @@ export function makeFigure(color, name = null, opts = {}) {
       if (NADE_COLORS[id]) nadeMat.color.setHex(NADE_COLORS[id]);
       for (const [k, m] of Object.entries(weapons)) m.visible = k === key;
     },
-    setColor(c) { mat.color.setHex(c); headMat.color.setHex(c); },
+    setColor(c) { mat.color.setHex(c); headMat.color.setHex(c); slots.team = slots.band = slots.skin = c; paint(); },
     // 生化模式的身分外觀：zombie 綠皮膚紅眼睛、mother 再大一號、hero 全身金光
     setRole(role) {
       const z = role === 'zombie' || role === 'mother';
-      if (z) {
-        mat.color.setHex(0x4a7a36); headMat.color.setHex(0x6a9a50); glow.color.setHex(0xff2020);
-        mat.emissive?.setHex(0x000000);
-      } else if (role === 'hero') {
-        mat.color.setHex(0xffcf40); mat.emissive.setHex(0x8a6a00); glow.color.setHex(0xfff6c0);
-      }
+      if (z) Object.assign(slots, { team: 0x4a7a36, band: 0x4a7a36, skin: 0x6a9a50, glass: 0xff2020, vest: 0x3a4a30 });
+      else if (role === 'hero') { Object.assign(slots, { team: 0xffcf40, band: 0xffe680, vest: 0xb08a20, glass: 0xfff6c0 }); rigMat.emissive.setHex(0x3a2a00); }
+      paint();
       const sc = role === 'mother' ? 1.22 : 1;
-      body.scale.set(sc, sc, sc); head.scale.set(sc, sc, sc); body.position.y = 0.7 * sc;
-      head.position.y = 1.6 * (role === 'mother' ? 1.12 : 1); visor.position.y = 1.63 * (role === 'mother' ? 1.12 : 1);
+      rig.scale.setScalar(S * sc); arm.scale.setScalar(sc); armY = 1.3 * sc;
+      arm.position.y = armY;
     },
     // 埋彈／拆彈：蹲下、手伸到地上（kneel = 0 站著 ~ 1 蹲好）
     kneel: 0,
@@ -251,10 +303,20 @@ export function makeFigure(color, name = null, opts = {}) {
       if (Math.abs(k - fig.kneel) < 0.001) return;
       fig.kneel = k;
       const d = 0.45 * k;
-      body.scale.y = 1 - 0.3 * k; body.position.y = 0.7 - d * 0.6;
-      head.position.y = 1.6 - d; visor.position.y = 1.63 - d;
-      arm.position.y = 1.3 - d - 0.35 * k;
+      torso.position.y = -d / S; legL.position.y = legR.position.y = 0.95 - d / S;
+      legL.rotation.x = 1.15 * k; legR.rotation.x = -1.0 * k; // 一腳往前彎、一腳往後跪
+      arm.position.y = armY - d - 0.35 * k;
       if (fig.label) fig.label.position.y = 2.25 - d;
+    },
+    // 走路擺腿：v = 水平速度（公尺／秒）
+    walkPh: 0,
+    walk(dt, v) {
+      if (fig.kneel > 0.01) return;
+      const amp = Math.min(1, v / 5) * 0.55;
+      if (amp < 0.03) { fig.walkPh = 0; legL.rotation.x *= 0.8; legR.rotation.x *= 0.8; return; }
+      fig.walkPh += dt * v * 2.1;
+      const sw = Math.sin(fig.walkPh) * amp;
+      legL.rotation.x = sw; legR.rotation.x = -sw;
     },
     setName(text, c = mat.color.getHex()) {
       if (fig.label) {

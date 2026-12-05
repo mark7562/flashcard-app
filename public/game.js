@@ -3690,7 +3690,13 @@ function frame() {
     }
     for (const [id, r] of remotes) {
       r.group.visible = r.alive || !!r.corpse;
-      if (r.alive) { interpolate(r, now - INTERP_MS); footstep(r, r.group.position, dt); } else r.stepAt = null;
+      if (r.alive) {
+        interpolate(r, now - INTERP_MS);
+        const g = r.group.position, l = r.stepAt;
+        const v = l && dt > 0 ? Math.hypot(g.x - l.x, g.z - l.z) / dt : 0;
+        r.fig.walk(dt, v > 14 ? 0 : v); // 走路擺腿
+        footstep(r, g, dt);
+      } else r.stepAt = null;
       // 埋彈／拆彈的人蹲下去
       const want = r.alive && actors.has(id) ? 1 : 0;
       r.fig.setKneel(r.fig.kneel + Math.max(-dt * 5, Math.min(dt * 5, want - r.fig.kneel)));
