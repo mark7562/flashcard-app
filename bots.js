@@ -1856,9 +1856,21 @@ function bombObjective(p, b, r, nav, now) {
     hp = b.rotPt;
   }
   // 盯著這個區域的某個入口（每個人盯不同的入口）；在點外等回防的人盯著包點
-  const ent = map.entries[role];
+  // 守方不盯「自家後門」（從守方重生區走進包點的那個入口）：攻方幾乎不會從那邊來
+  // 那邊有動靜（聽到腳步、隊友被打死）時，本來就會轉頭看
+  const ent = DEF_BACKDOOR ? map.entries[role] : frontEntries(map, role);
   const look = b.retakeHold && role === b.role ? site(role).c : b.anchor && role === b.role ? b.anchor.look : ent[(b.entryIdx ?? (b.entryIdx = Math.floor(Math.random() * ent.length))) % ent.length];
   return { goal: hp, look };
+}
+// 包點的入口裡，靠近守方重生區（6 公尺內）的是自家後門；全部都是後門就照舊用全部
+const DEF_BACKDOOR = process.env.DEF_BACKDOOR === '1';
+function frontEntries(map, id) {
+  map._front ||= {};
+  if (map._front[id]) return map._front[id];
+  const z = map.spawnZones?.[0], all = map.entries[id] || [];
+  const dz = (e) => (z ? Math.hypot(Math.max(z.x1 - e[0], 0, e[0] - z.x2), Math.max(z.z1 - e[1], 0, e[1] - z.z2)) : 99);
+  const f = all.filter((e) => dz(e) > 6);
+  return (map._front[id] = f.length ? f : all);
 }
 // 一個包點裡「可能有人躲」的位置：守點位置、自動找的掩體位置、埋包後的守包位置（太近的合併）
 function clearSpots(map, nav, id) {
