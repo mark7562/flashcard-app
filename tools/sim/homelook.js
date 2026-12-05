@@ -16,11 +16,15 @@ for (let g = 0; g < +(process.argv[2] || 6); g++) {
       if (!p.bot || !p.alive || p.team === r.attackTeam) continue;
       const b = p.bot, lp = last.get(p.id); last.set(p.id, [p.x, p.z]);
       if (!lp || Math.hypot(p.x - lp[0], p.z - lp[1]) > 0.5 || b.target) continue; // 只看站著、沒在打的
-      const hd = Math.hypot(defHome[0] - p.x, defHome[1] - p.z); if (hd < 10) continue; // 還在家附近不算
+      // 「家」= 守方重生區裡離他最近的那一點（沙漠的重生區很寬，用中心點會把「往西看」也算成看家）
+      const Z = r.map?.spawnZones || require(__dirname + '/../../public/map.js').get(MAPN).spawnZones;
+      const zn = Z.find((z) => defHome[0] >= z.x1 - 1 && defHome[0] <= z.x2 + 1 && defHome[1] >= z.z1 - 1 && defHome[1] <= z.z2 + 1) || Z[0];
+      const nx = Math.min(zn.x2, Math.max(zn.x1, p.x)), nz = Math.min(zn.z2, Math.max(zn.z1, p.z));
+      const hd = Math.hypot(nx - p.x, nz - p.z); if (hd < 4) continue; // 還在家裡不算
       samples++;
       { const [ax, az] = yawVec(p.yaw); if (allDump.length < 400 && Math.random() < 0.15) allDump.push({ x: +p.x.toFixed(1), z: +p.z.toFixed(1), look: [[+(p.x + ax * 7).toFixed(1), +(p.z + az * 7).toFixed(1)]], t: '', c: '#3d9bff' }); }
-      const [fx, fz] = yawVec(p.yaw), hx = (defHome[0] - p.x) / hd, hz = (defHome[1] - p.z) / hd;
-      if (fx * hx + fz * hz < Math.cos(Math.PI / 3)) continue;
+      const [fx, fz] = yawVec(p.yaw), hx = (nx - p.x) / hd, hz = (nz - p.z) / hd;
+      if (fx * hx + fz * hz < Math.cos(Math.PI / 6)) continue; // 臉朝重生區 30 度以內
       home++; H0 = defHome;
       if (dump.length < 300 && Math.random() < 0.3) dump.push({ x: +p.x.toFixed(1), z: +p.z.toFixed(1), look: [[+(p.x + fx * 7).toFixed(1), +(p.z + fz * 7).toFixed(1)]], t: '', c: '#ff3df5' });
       const now = Date.now();
