@@ -3342,6 +3342,7 @@ function updateRemotePoses(now) {
 
 // ---------- 主迴圈 ----------
 const clock = new THREE.Clock();
+let fpsN = 0, fpsAt = performance.now();
 let bob = 0;
 function interpolate(r, renderTime) {
   const b = r.buf;
@@ -3615,6 +3616,9 @@ function frame() {
   requestAnimationFrame(frame);
   const dt = Math.min(0.05, clock.getDelta());
   const now = performance.now();
+  // 每秒畫面數（跟延遲放在一起：延遲跳高時畫面也卡 → 是裝置忙；畫面順 → 是網路）
+  fpsN++;
+  if (now - fpsAt >= 1000) { $('fps').textContent = ` · 畫面 ${Math.round(fpsN * 1000 / (now - fpsAt))} fps`; fpsN = 0; fpsAt = now; }
   syncBench();
   if (replay) {
     updateReplay(dt, now);
