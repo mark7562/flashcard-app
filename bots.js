@@ -412,13 +412,16 @@ function setGoal(p, b, nav, x, z) {
   b.goal = [x, z];
 }
 
+// 下包、拆包跪下時頭和胸口比較低（跟伺服器的判定一樣）
+const kneelDrop = (q) => (process.env.HIT_KNEEL === '1' && q.actKind ? 0.45 * Math.min(1, (Date.now() - (q.actAt || 0)) / 200) : 0);
 // 看不看得到：檢查胸口、頭、左右肩膀、腳，露出一部分就算看得到（不會在掩體邊緣一閃一閃）
 function canSee(p, q, boxes, smokes = null, now = 0) {
   const eye = [p.x, p.y + 1.6, p.z];
   if (smokes && smokes.length && NADE.segSmoke(eye, [q.x, q.y + 1.2, q.z], smokes, now)) return false; // 煙霧看不穿
   const dx = q.x - p.x, dz = q.z - p.z, l = Math.hypot(dx, dz) || 1;
   const sx = -dz / l * 0.3, sz = dx / l * 0.3; // 往對方左右兩邊各 0.3 公尺
-  const pts = [[0, 1.05, 0], [0, 1.6, 0], [sx, 1.2, sz], [-sx, 1.2, -sz], [0, 0.4, 0]];
+  const kd = kneelDrop(q);
+  const pts = [[0, 1.05 - kd, 0], [0, 1.6 - kd, 0], [sx, 1.2 - kd, sz], [-sx, 1.2 - kd, -sz], [0, 0.4, 0]];
   // 2：看得到胸口或頭；1：只露出肩膀（手）或腳；0：看不到
   let part = 0;
   for (let i = 0; i < pts.length; i++) {
@@ -432,13 +435,14 @@ function aimPoint(p, q, boxes, wantHead) {
   const eye = [p.x, p.y + 1.6, p.z];
   const dx = q.x - p.x, dz = q.z - p.z, l = Math.hypot(dx, dz) || 1;
   const sx = -dz / l * 0.22, sz = dx / l * 0.22;
-  const order = wantHead ? [[0, 1.6, 0], [0, 1.05, 0]] : [[0, 1.05, 0], [0, 1.6, 0]];
-  order.push([sx, 1.15, sz], [-sx, 1.15, -sz], [0, 0.5, 0]);
+  const kd = kneelDrop(q);
+  const order = wantHead ? [[0, 1.6 - kd, 0], [0, 1.05 - kd, 0]] : [[0, 1.05 - kd, 0], [0, 1.6 - kd, 0]];
+  order.push([sx, 1.15 - kd, sz], [-sx, 1.15 - kd, -sz], [0, 0.5, 0]);
   for (const [ox, oy, oz] of order) {
     const pt = [q.x + ox, q.y + oy, q.z + oz];
     if (!segmentBlocked(eye, pt, boxes)) return pt;
   }
-  return [q.x, q.y + 1.05, q.z];
+  return [q.x, q.y + 1.05 - kd, q.z];
 }
 // 打不到人（對方躲在掩體後面只露一點）：在附近找一個看得比較清楚的位置
 function findPeek(p, q, nav) {
