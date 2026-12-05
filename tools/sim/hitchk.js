@@ -22,6 +22,6 @@ for (let g = 0; g < +(process.argv[2] || 10); g++) {
   S.rooms.delete(r.code);
 }
 const pct = (a, b) => (100 * a / Math.max(1, b)).toFixed(1) + '%', avg = (a) => (a.reduce((x, y) => x + y, 0) / Math.max(1, a.length)).toFixed(1);
-ol(`${MAPN} ${LV} 判定 w=${process.env.HIT_W ?? 0.42} head=${process.env.HIT_HEAD ?? 0.26} 跪=${process.env.HIT_KNEEL === '1' ? '開' : '關'} 回合=${rounds} 攻方勝 ${pct(atkWin, rounds)} 第一殺 ${avg(firstKill)}s 回合長 ${avg(roundLen)}s`);
+ol(`${MAPN} ${LV} 判定 w=${process.env.HIT_W ?? 0.30} head=${process.env.HIT_HEAD ?? 0.20} 跪=${process.env.HIT_KNEEL !== '0' ? '開' : '關'} 回合=${rounds} 攻方勝 ${pct(atkWin, rounds)} 第一殺 ${avg(firstKill)}s 回合長 ${avg(roundLen)}s`);
 ol(`  下包 ${pct(planted, rounds)}  下包後拆掉 ${pct(defused, planted)}  打中跪著的人 ${K.hits} 次（爆頭 ${pct(K.head, K.hits)}）  結束原因 ${JSON.stringify(reasons)}`);
 for (const [k, s] of Object.entries(G)) ol(`  ${k.padEnd(7)} 命中 ${pct(s.hits, s.shots)}  爆頭佔命中 ${pct(s.head, s.hits)}  (開 ${s.shots} 槍)`);

@@ -352,9 +352,9 @@ function pracBenchSetup(r, s) {
 const pracTargets = (r) => [...r.players.values()].filter((q) => q.bot?.dummy);
 // 準心正對著的靶子（被牆擋住的不算）
 // 槍和飛刀的打中範圍：身體是方框（半寬 w、高 top），頭是 1.6 公尺高的一顆球（半徑 head）
-const HIT = { w: +(process.env.HIT_W ?? 0.42), top: +(process.env.HIT_TOP ?? 1.42), head: +(process.env.HIT_HEAD ?? 0.26) };
+const HIT = { w: +(process.env.HIT_W ?? 0.30), top: +(process.env.HIT_TOP ?? 1.42), head: +(process.env.HIT_HEAD ?? 0.20) };
 // 下包、拆包時人會跪下（畫面上 0.2 秒蹲好、矮 0.45 公尺），判定跟著變矮
-const KNEEL_HIT = process.env.HIT_KNEEL === '1';
+const KNEEL_HIT = process.env.HIT_KNEEL !== '0';
 const kneelDrop = (q, now) => (KNEEL_HIT && q.actKind ? 0.45 * Math.min(1, (now - (q.actAt || 0)) / 200) : 0);
 function aimedTarget(r, o, d) {
   let wall = 200;

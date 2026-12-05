@@ -413,7 +413,7 @@ function setGoal(p, b, nav, x, z) {
 }
 
 // 下包、拆包跪下時頭和胸口比較低（跟伺服器的判定一樣）
-const kneelDrop = (q) => (process.env.HIT_KNEEL === '1' && q.actKind ? 0.45 * Math.min(1, (Date.now() - (q.actAt || 0)) / 200) : 0);
+const kneelDrop = (q) => (process.env.HIT_KNEEL !== '0' && q.actKind ? 0.45 * Math.min(1, (Date.now() - (q.actAt || 0)) / 200) : 0);
 // 看不看得到：檢查胸口、頭、左右肩膀、腳，露出一部分就算看得到（不會在掩體邊緣一閃一閃）
 function canSee(p, q, boxes, smokes = null, now = 0) {
   const eye = [p.x, p.y + 1.6, p.z];
