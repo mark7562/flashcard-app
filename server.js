@@ -351,6 +351,8 @@ function pracBenchSetup(r, s) {
 }
 const pracTargets = (r) => [...r.players.values()].filter((q) => q.bot?.dummy);
 // 準心正對著的靶子（被牆擋住的不算）
+// 槍和飛刀的打中範圍：身體是方框（半寬 w、高 top），頭是 1.6 公尺高的一顆球（半徑 head）
+const HIT = { w: +(process.env.HIT_W ?? 0.42), top: +(process.env.HIT_TOP ?? 1.42), head: +(process.env.HIT_HEAD ?? 0.26) };
 function aimedTarget(r, o, d) {
   let wall = 200;
   for (const b of mapOf(r).boxes) wall = Math.min(wall, rayBox(o, d, b.min, b.max));
@@ -1987,8 +1989,8 @@ function handleShoot(p, msg) {
     if (dd[1] < 0) best = Math.min(best, -o[1] / dd[1]); // 地面
     let target = null, headshot = false;
     for (const [q, pos] of targets) {
-      const th = raySphere(o, dd, [pos.x, pos.y + 1.6, pos.z], 0.26);
-      const tb = rayBox(o, dd, [pos.x - 0.42, pos.y, pos.z - 0.42], [pos.x + 0.42, pos.y + 1.42, pos.z + 0.42]);
+      const th = raySphere(o, dd, [pos.x, pos.y + 1.6, pos.z], HIT.head);
+      const tb = rayBox(o, dd, [pos.x - HIT.w, pos.y, pos.z - HIT.w], [pos.x + HIT.w, pos.y + HIT.top, pos.z + HIT.w]);
       const t = Math.min(th, tb);
       if (t < best) { best = t; target = [q, pos]; headshot = th <= tb; }
     }
@@ -2158,8 +2160,8 @@ function knifeTick(r, now) {
       if (dir[1] < 0 && a[1] + dir[1] * best < 0) { best = Math.min(best, -a[1] / dir[1]); wall = true; }
       for (const q of r.players.values()) {
         if (!q.alive || q.team === k.team) continue;
-        const th = raySphere(a, dir, [q.x, q.y + 1.6, q.z], 0.26);
-        const tb = rayBox(a, dir, [q.x - 0.42, q.y, q.z - 0.42], [q.x + 0.42, q.y + 1.42, q.z + 0.42]);
+        const th = raySphere(a, dir, [q.x, q.y + 1.6, q.z], HIT.head);
+        const tb = rayBox(a, dir, [q.x - HIT.w, q.y, q.z - HIT.w], [q.x + HIT.w, q.y + HIT.top, q.z + HIT.w]);
         const tt = Math.min(th, tb);
         if (tt < best) { best = tt; hitQ = q; head = th <= tb; wall = false; }
       }
